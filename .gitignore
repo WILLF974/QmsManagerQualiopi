@@ -1,0 +1,33 @@
+# === SECRETS — NE JAMAIS VERSIONNER ===
+python/.env
+.env
+
+# === ENVIRONNEMENT PYTHON ===
+python/.venv/
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.egg-info/
+dist/
+build/
+
+# === BASE DE DONNÉES ET DONNÉES LOCALES ===
+data/
+uploads/
+
+# === FICHIERS SYSTÈMES MACOS ===
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# === ÉDITEURS ===
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# === LOGS ===
+*.log

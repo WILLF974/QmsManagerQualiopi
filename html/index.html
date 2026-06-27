@@ -1,0 +1,2476 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QMS Manager Qualiopi — Conformité Qualiopi</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script>
+        tailwind.config = {
+            theme: { extend: { colors: {
+                'audit-bg': '#fdfcf8', 'audit-surface': '#f3f0e6',
+                'audit-primary': '#475569', 'audit-accent': '#d97706',
+                'audit-success': '#15803d', 'audit-text': '#1f2937'
+            }}}
+        }
+    </script>
+    <style>
+        body { background-color: #fdfcf8; color: #1f2937; }
+        .chart-container { position: relative; width: 100%; max-width: 460px; margin: 0 auto; height: 270px; }
+        .indicator-card { transition: transform 0.15s, box-shadow 0.15s; }
+        .indicator-card:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(0,0,0,0.1); }
+        .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 200; display: flex; align-items: flex-start; justify-content: center; padding: 1.5rem; overflow-y: auto; }
+        .modal-box { background: white; border-radius: 0.75rem; max-width: 860px; width: 100%; margin: auto; }
+        .custom-scroll::-webkit-scrollbar { width: 6px; }
+        .custom-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+        .badge-ne { background:#dbeafe; color:#1d4ed8; }
+        .badge-et { background:#dcfce7; color:#15803d; }
+        .badge-na { background:#f3f4f6; color:#6b7280; }
+        .banner-ne { background:#1d4ed8; }
+        .banner-et { background:#15803d; }
+        @media print { .no-print { display: none !important; } }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col font-sans">
+
+<!-- ===== MODE BANNER ===== -->
+<div id="mode-banner" class="sticky top-0 z-50 no-print"></div>
+
+<!-- ===== HEADER ===== -->
+<header class="bg-audit-primary text-white shadow-lg z-40 no-print">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex justify-between items-center">
+        <div>
+            <h1 class="text-xl font-bold tracking-wide">QMS MANAGER <span class="text-audit-accent">v2.0</span></h1>
+            <p class="text-sm text-gray-300" id="header-rncp-label">Conformité Qualiopi &bull; Tout titre professionnel RNCP</p>
+        </div>
+        <div class="flex items-center gap-3">
+            <div class="hidden md:block text-right">
+                <p class="text-xs uppercase tracking-wider text-gray-400">Avancement</p>
+                <div id="header-progress" class="text-lg font-bold text-audit-accent">0% Prêt</div>
+            </div>
+            <button onclick="switchView('rncp')" class="bg-white/20 hover:bg-white/30 text-white text-sm px-3 py-2 rounded font-semibold border border-white/30">⚙️ Mon RNCP</button>
+            <button onclick="exportPDF()" class="bg-audit-accent hover:bg-amber-600 text-white text-sm px-3 py-2 rounded font-semibold">📄 Rapport PDF</button>
+        </div>
+    </div>
+</header>
+
+<!-- ===== MAIN LAYOUT ===== -->
+<main class="flex-grow max-w-7xl mx-auto w-full p-4 md:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+    <!-- SIDEBAR -->
+    <aside class="lg:col-span-3 space-y-5">
+        <div class="bg-white rounded-lg shadow border border-gray-200 p-4">
+            <h2 class="text-xs font-bold text-audit-primary uppercase mb-3 border-b pb-2">Fiche Identité RNCP</h2>
+            <div id="sidebar-rncp-identity" class="space-y-2 text-sm">
+                <div class="text-xs text-gray-400 italic">⚙️ Configurez votre RNCP<br>dans l'onglet «&nbsp;Mon RNCP&nbsp;»</div>
+            </div>
+            <div id="sidebar-mode-note" class="p-2 rounded text-xs italic mt-1"></div>
+        </div>
+
+        <nav class="bg-white rounded-lg shadow border border-gray-200 overflow-hidden">
+            <div class="bg-audit-surface p-3 font-bold text-audit-primary border-b text-sm">Menu Audit</div>
+            <ul class="divide-y divide-gray-100 text-sm">
+                <li><button onclick="switchView('dashboard')" class="w-full text-left px-4 py-3 hover:bg-gray-50 transition">📊 Tableau de Bord</button></li>
+        <li>
+            <button onclick="switchView('rncp')" class="w-full text-left px-4 py-3 hover:bg-gray-50 transition flex justify-between items-center gap-2">
+                <span>⚙️ Mon RNCP</span>
+                <span id="rncp-nav-badge" class="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-400 shrink-0">Non configuré</span>
+            </button>
+        </li>
+                <div id="criteria-nav"></div>
+            </ul>
+        </nav>
+
+        <div id="sidebar-tips" class="rounded-lg p-4 shadow text-sm"></div>
+    </aside>
+
+    <!-- CONTENT AREA -->
+    <section class="lg:col-span-9 space-y-5">
+
+        <!-- DASHBOARD -->
+        <div id="view-dashboard" class="space-y-5">
+
+            <!-- Bannière RNCP — prominente et cliquable -->
+            <div id="rncp-dashboard-banner" onclick="switchView('rncp')" class="cursor-pointer rounded-lg p-4 flex items-center justify-between gap-4 transition hover:opacity-90"></div>
+
+            <div class="bg-white p-5 rounded-lg shadow border-l-4 border-audit-accent">
+                <h2 class="text-xl font-bold text-audit-primary mb-1">Kit de Conformité Qualiopi</h2>
+                <p class="text-gray-600 text-sm leading-relaxed">Outil de structuration. Naviguez dans les 7 critères pour construire vos éléments de preuve. <strong>Vos données sont sauvegardées automatiquement</strong> dans ce navigateur.</p>
+            </div>
+
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                <div class="bg-white p-4 rounded-lg shadow text-center">
+                    <div id="stat-checked" class="text-3xl font-bold text-audit-accent">0</div>
+                    <div class="text-xs text-gray-500 mt-1">Éléments validés</div>
+                </div>
+                <div class="bg-white p-4 rounded-lg shadow text-center">
+                    <div id="stat-fiches" class="text-3xl font-bold text-audit-success">0</div>
+                    <div class="text-xs text-gray-500 mt-1">Fiches "Validé"</div>
+                </div>
+                <div class="bg-white p-4 rounded-lg shadow text-center">
+                    <div id="stat-total" class="text-3xl font-bold text-audit-primary">0</div>
+                    <div class="text-xs text-gray-500 mt-1">Tâches totales</div>
+                </div>
+                <div class="bg-white p-4 rounded-lg shadow text-center">
+                    <div id="stat-remaining" class="text-3xl font-bold text-red-500">0</div>
+                    <div class="text-xs text-gray-500 mt-1">Restantes</div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+                <div class="bg-white p-4 rounded-lg shadow">
+                    <h3 class="text-base font-semibold text-center mb-3 text-audit-primary">Avancement Conformité</h3>
+                    <div class="chart-container"><canvas id="progressChart"></canvas></div>
+                </div>
+                <div class="bg-white p-4 rounded-lg shadow">
+                    <h3 class="text-base font-semibold text-center mb-3 text-audit-primary">Charge par Critère</h3>
+                    <div class="chart-container"><canvas id="criteriaChart"></canvas></div>
+                </div>
+            </div>
+
+            <div class="bg-white p-5 rounded-lg shadow">
+                <h3 class="text-base font-bold text-audit-primary mb-3">Points de Vigilance Qualiopi — Nouvel Entrant</h3>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                    <div class="bg-red-50 p-3 rounded border border-red-100"><div class="font-bold text-red-800 mb-1">⚠ Moyens (Ind. 17)</div><p class="text-red-700">Locaux et équipements conformes. Document unique d'évaluation des risques obligatoire avant la 1ère session.</p></div>
+                    <div class="bg-orange-50 p-3 rounded border border-orange-100"><div class="font-bold text-orange-800 mb-1">⚠ Jury (Ind. 16)</div><p class="text-orange-700">Jury composé de professionnels extérieurs imposé par le référentiel. À formaliser avant la 1ère session.</p></div>
+                    <div class="bg-blue-50 p-3 rounded border border-blue-100"><div class="font-bold text-blue-800 mb-1">⚠ Positionnement (Ind. 8)</div><p class="text-blue-700">Outil de positionnement d'entrée (entretien, test) à créer et formaliser avant toute admission.</p></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- CRITERIA DETAIL -->
+        <div id="view-criteria" class="hidden space-y-5">
+            <div class="bg-white p-5 rounded-lg shadow border border-gray-200 flex justify-between items-start">
+                <div>
+                    <span class="text-xs font-bold text-audit-accent uppercase tracking-wider">Critère sélectionné</span>
+                    <h2 id="criteria-title" class="text-xl font-bold text-audit-primary mt-1"></h2>
+                    <p id="criteria-desc" class="text-gray-600 mt-1 text-sm max-w-2xl"></p>
+                </div>
+                <div class="text-5xl opacity-10 font-bold text-audit-primary select-none">QS</div>
+            </div>
+            <div id="indicators-container" class="space-y-4"></div>
+        </div>
+
+        <!-- RNCP CONFIGURATION VIEW -->
+        <div id="view-rncp" class="hidden space-y-5">
+            <!-- Contenu rendu dynamiquement par renderRncpView() -->
+        </div>
+
+    </section>
+</main>
+
+<footer class="bg-audit-primary text-gray-400 py-4 mt-8 no-print">
+    <div class="max-w-7xl mx-auto px-4 text-center text-xs">
+        <p>QMS Manager v2.0 • Guide de Lecture Qualiopi V9 | Données stockées localement dans votre navigateur</p>
+    </div>
+</footer>
+
+<!-- ===== MODAL : IMPORT RNCP JSON ===== -->
+<div id="modal-rncp-json" class="hidden modal-overlay no-print" onclick="if(event.target===this)closeRncpJsonModal()">
+    <div class="modal-box" style="max-width:620px">
+        <div class="flex justify-between items-center p-5 border-b sticky top-0 bg-white z-10 rounded-t-lg">
+            <div>
+                <div class="text-xs text-gray-400 mb-0.5">Import</div>
+                <h3 class="text-base font-bold text-audit-primary">Importer une configuration RNCP (JSON)</h3>
+            </div>
+            <button onclick="closeRncpJsonModal()" class="text-gray-400 hover:text-gray-700 text-2xl font-bold leading-none">×</button>
+        </div>
+        <div class="p-6 space-y-4">
+            <p class="text-sm text-gray-600">Collez ici le JSON exporté depuis cet outil (ou créé manuellement selon la structure ci-dessous).</p>
+            <details class="text-xs text-gray-500 bg-gray-50 rounded p-3">
+                <summary class="cursor-pointer font-semibold">Structure JSON attendue</summary>
+                <pre class="mt-2 overflow-x-auto">{"code":"RNCP12345","titre":"...","niveau":"3","nsf":"...","certificateur":"...","domaine":"...","blocs":[{"num":"BC01","titre":"...","competences":["..."]}],"prerequis":["..."],"publicVise":"...","dureeTotal":1000,"dureeCentre":800,"dureeEntreprise":200,"jury":"...","epreuves":["..."],"conditionsValidation":"...","equipements":["..."],"securite":["..."],"ressourcesPedagogiques":"..."}</pre>
+            </details>
+            <textarea id="rncp-json-input" rows="10" placeholder='Collez votre JSON ici...' class="w-full border border-gray-300 rounded px-3 py-2 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-audit-accent resize-none custom-scroll"></textarea>
+            <div id="rncp-json-error" class="hidden bg-red-50 text-red-600 text-sm p-2 rounded border border-red-200"></div>
+            <div class="flex gap-3">
+                <button onclick="importRncpJsonSubmit()" class="bg-audit-accent hover:bg-amber-600 text-white font-semibold px-6 py-2 rounded text-sm">Importer</button>
+                <button onclick="closeRncpJsonModal()" class="bg-gray-200 hover:bg-gray-300 text-gray-700 font-semibold px-6 py-2 rounded text-sm">Annuler</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ===== MODAL : DOCUMENT TEMPLATE ===== -->
+<div id="modal-doc" class="hidden modal-overlay no-print" onclick="if(event.target===this)closeDocModal()">
+    <div class="modal-box">
+        <div class="flex justify-between items-center p-5 border-b sticky top-0 bg-white z-10 rounded-t-lg">
+            <div>
+                <div class="text-xs text-gray-400 mb-0.5">Modèle de document</div>
+                <h3 id="modal-doc-title" class="text-base font-bold text-audit-primary"></h3>
+            </div>
+            <div class="flex gap-2 items-center">
+                <button onclick="downloadDocTxt()" class="bg-audit-primary text-white text-xs px-3 py-1.5 rounded hover:bg-slate-700">⬇ .txt</button>
+                <button onclick="printDoc()" class="bg-audit-accent text-white text-xs px-3 py-1.5 rounded hover:bg-amber-600">🖨 Imprimer</button>
+                <button onclick="closeDocModal()" class="text-gray-400 hover:text-gray-700 text-2xl font-bold leading-none ml-2">×</button>
+            </div>
+        </div>
+        <div id="modal-doc-content" class="p-6 text-sm text-gray-800 font-mono whitespace-pre-wrap leading-relaxed bg-gray-50 rounded-b-lg custom-scroll overflow-y-auto" style="max-height:70vh"></div>
+    </div>
+</div>
+
+<!-- ===== MODAL : FICHE DE SUIVI ===== -->
+<div id="modal-fiche" class="hidden modal-overlay no-print" onclick="if(event.target===this)closeFicheModal()">
+    <div class="modal-box">
+        <div class="flex justify-between items-center p-5 border-b sticky top-0 bg-white z-10 rounded-t-lg">
+            <div>
+                <div class="text-xs text-gray-400 mb-0.5">Fiche de suivi</div>
+                <h3 id="modal-fiche-title" class="text-base font-bold text-audit-primary"></h3>
+            </div>
+            <button onclick="closeFicheModal()" class="text-gray-400 hover:text-gray-700 text-2xl font-bold leading-none">×</button>
+        </div>
+        <div class="p-6 space-y-4">
+            <input type="hidden" id="fiche-ind-id">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                    <label class="block text-xs font-semibold text-gray-500 mb-1">Responsable du document</label>
+                    <input id="fiche-responsable" type="text" placeholder="Nom Prénom" class="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-audit-accent">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-gray-500 mb-1">Statut</label>
+                    <select id="fiche-statut" class="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-audit-accent">
+                        <option value="A créer">À créer</option>
+                        <option value="En cours">En cours ⏳</option>
+                        <option value="Validé">Validé ✓</option>
+                        <option value="A réviser">À réviser ⚠</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-gray-500 mb-1">Date de création</label>
+                    <input id="fiche-date-creation" type="date" class="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-audit-accent">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-gray-500 mb-1">Date de prochaine révision</label>
+                    <input id="fiche-date-revision" type="date" class="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-audit-accent">
+                </div>
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-gray-500 mb-1">Emplacement / Lien du document</label>
+                <input id="fiche-lien" type="text" placeholder="ex: /Dropbox/Qualiopi/Règlement intérieur.docx" class="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-audit-accent">
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-gray-500 mb-1">Notes internes</label>
+                <textarea id="fiche-notes" rows="4" placeholder="Remarques, points d'attention, à valider avec..." class="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-audit-accent resize-none"></textarea>
+            </div>
+            <div class="flex gap-3 pt-1">
+                <button onclick="saveFiche()" class="bg-audit-accent hover:bg-amber-600 text-white font-semibold px-6 py-2 rounded text-sm">Enregistrer</button>
+                <button onclick="closeFicheModal()" class="bg-gray-200 hover:bg-gray-300 text-gray-700 font-semibold px-6 py-2 rounded text-sm">Annuler</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+// =============================================================
+// 1. DONNÉES — 32 Indicateurs Qualiopi
+// =============================================================
+
+// Les modèles n'ont plus de contenu statique : tout est généré depuis rncpConfig + analyse IA
+const DOC_TEMPLATES = {
+    programme:                { name: "Programme de formation" },
+    reglement:                { name: "Règlement intérieur" },
+    grille_ecf:               { name: "Grille d'évaluation ECF" },
+    questionnaire_satisfaction:{ name: "Questionnaire satisfaction stagiaire" },
+    plan_action_qualite:      { name: "Plan d'Action Qualité (PAQ)" },
+    convention_stage:         { name: "Convention de stage / alternance" }
+};
+
+
+const criteriaData = [
+    {
+        id: 1,
+        title: "Critère 1 : Information du public",
+        desc: "Comment communiquez-vous sur votre offre ? Supports, tarifs, résultats publiés.",
+        indicators: [
+            {
+                id: 1, text: "Information sur les prestations proposées", level: "Majeur",
+                rncpSpecific: "Mentionner le code RNCP, le titre et le certificateur sur tous les supports. Afficher les taux d'insertion (ou 'Nouvel entrant — résultats à venir') et les passerelles.",
+                newEntrant: {
+                    advice: "Créer des maquettes de programmes ou un site web avec les mentions obligatoires : durée, tarifs, prérequis, modalités d'accès, accessibilité PSH.",
+                    checklist: ["Programme de formation type rédigé", "Tarifs définis (HT/TTC)", "Délais d'accès indiqués (ex: 15j min.)", "Mention accessibilité PSH sur tous les supports"]
+                },
+                established: {
+                    advice: "Mettre à jour les supports avec les résultats réels (satisfaction, insertion, certification) de la dernière session. L'auditeur les compare aux valeurs affichées.",
+                    checklist: ["Supports mis à jour avec résultats session N-1", "Taux de satisfaction publié sur site/plaquette", "Mention accessibilité PSH vérifiée et à jour"]
+                },
+                docTemplates: ["programme"]
+            },
+            {
+                id: 2, text: "Indicateurs de résultats (satisfaction, insertion, certification)", level: "Mineur",
+                rncpSpecific: "Prévoir un tableau de bord : taux de réussite aux épreuves de certification + taux d'insertion à 6 mois (obligatoire pour les titres professionnels RNCP).",
+                newEntrant: {
+                    advice: "Non auditable sur les chiffres. Montrez le système de collecte prévu : tableau de bord vierge, procédure de remontée des données.",
+                    checklist: ["Tableau de bord de suivi vierge créé", "Mention 'Nouvel entrant — résultats non disponibles' sur les supports", "Procédure de collecte des indicateurs définie"]
+                },
+                established: {
+                    advice: "Présenter les résultats réels des sessions passées, avec analyse des écarts et plan d'amélioration si les objectifs ne sont pas atteints.",
+                    checklist: ["Tableau de bord avec résultats N-1 documenté", "Taux d'insertion à 6 mois disponible", "Analyse des écarts par rapport aux objectifs"]
+                }
+            },
+            {
+                id: 3, text: "Taux d'obtention des certifications visées", level: "Majeur",
+                rncpSpecific: "Lien vers la fiche France Compétences du titre sur votre site web. Mention 'Première session prévue' pour un Nouvel Entrant.",
+                newEntrant: {
+                    advice: "Non Applicable pour la première session. L'auditeur ne peut pas l'évaluer. Indiquer 'Première session en cours' sur les supports.",
+                    checklist: ["Mention 'Première session prévue' rédigée", "Lien vers fiche France Compétences intégré au site"],
+                    isNA: true
+                },
+                established: {
+                    advice: "Afficher les taux de réussite réels de façon visible sur tous les supports de communication. L'auditeur vérifiera la cohérence.",
+                    checklist: ["Taux de réussite publié et à jour", "Historique des taux par session disponible", "Lien France Compétences fonctionnel"]
+                }
+            }
+        ]
+    },
+    {
+        id: 2,
+        title: "Critère 2 : Conception de la prestation",
+        desc: "Objectifs, contenus, méthodes et adéquation avec le référentiel RNCP. C'est ici que se construit la cohérence pédagogique.",
+        indicators: [
+            {
+                id: 4, text: "Analyse du besoin du bénéficiaire (et de l'entreprise le cas échéant)", level: "Majeur",
+                rncpSpecific: "Créer un outil de positionnement adapté aux prérequis du titre (entretien structuré, QCM, test pratique) si l'accès n'est pas libre.",
+                newEntrant: {
+                    advice: "Montrer la procédure d'analyse des besoins : trame d'entretien téléphonique ou grille de positionnement. L'auditeur vérifie que le processus existe.",
+                    checklist: ["Trame d'entretien de positionnement rédigée", "Grille d'analyse des besoins créée", "Test de prérequis techniques (QCM mécanique)"]
+                },
+                established: {
+                    advice: "Présenter des exemples concrets d'analyses effectuées et des adaptations du programme qui en ont découlé.",
+                    checklist: ["Dossiers d'analyse de besoins remplis (archive)", "Exemples d'adaptations du programme documentées"]
+                },
+                docTemplates: []
+            },
+            {
+                id: 5, text: "Objectifs opérationnels et évaluables de la prestation", level: "Majeur",
+                rncpSpecific: "Reprendre exactement les intitulés de compétences des blocs du RNCP dans vos programmes. Utiliser des verbes d'action mesurables (réaliser, effectuer, analyser...).",
+                newEntrant: {
+                    advice: "Les objectifs doivent utiliser des verbes d'action mesurables et correspondre exactement aux blocs de compétences du titre RNCP.",
+                    checklist: ["Programme avec objectifs en verbes d'action (réaliser, effectuer...)", "Correspondance Programme ↔ Blocs RNCP faite et documentée"]
+                },
+                established: {
+                    advice: "Vérifier que les objectifs définis sont effectivement évalués et atteints. Montrer la corrélation objectifs / résultats d'évaluation.",
+                    checklist: ["Révision annuelle des objectifs tracée", "Corrélation objectifs / résultats d'ECF documentée"]
+                }
+            },
+            {
+                id: 6, text: "Contenu, méthodes pédagogiques et modalités techniques adaptés", level: "Majeur",
+                rncpSpecific: "Préciser explicitement les méthodes pédagogiques utilisées (cours, TP, démonstration, AFEST) et le matériel mobilisé pour chaque séquence.",
+                newEntrant: {
+                    advice: "Produire un déroulé pédagogique prévisionnel jour par jour, avec les méthodes utilisées (cours, TP, démonstration) et le matériel mobilisé.",
+                    checklist: ["Séquençage pédagogique détaillé (Matin/Après-midi)", "Liste des TP ateliers avec matériel requis", "Méthodes pédagogiques explicitées dans le programme"]
+                },
+                established: {
+                    advice: "Montrer les supports de cours réels utilisés et des preuves d'adaptation des méthodes suite aux retours des sessions précédentes.",
+                    checklist: ["Supports de cours à jour et datés", "Compte-rendus de séances ou fiches de suivi de session"]
+                }
+            },
+            {
+                id: 7, text: "Coordination avec les entreprises partenaires (alternance / stages)", level: "Majeur",
+                rncpSpecific: "Formaliser les partenariats avec les entreprises d'accueil. Livret de suivi en entreprise avec les compétences RNCP à valider par bloc.",
+                newEntrant: {
+                    advice: "Préparer les modèles de conventions et définir la procédure de tutorat. L'auditeur vérifie la formalisation, pas les réalisations.",
+                    checklist: ["Modèle de convention de stage / alternance rédigé", "Liste des entreprises partenaires pressenties", "Procédure de tutorat et suivi en entreprise"]
+                },
+                established: {
+                    advice: "Présenter les conventions signées, les bilans de stages et les comptes-rendus de visites tuteur.",
+                    checklist: ["Conventions signées archivées", "Bilans de stage tuteur disponibles", "Visites en entreprise tracées (comptes-rendus)"]
+                },
+                docTemplates: ["convention_stage"]
+            },
+            {
+                id: 8, text: "Positionnement du bénéficiaire avant la prestation", level: "Majeur",
+                rncpSpecific: "Vérifier les prérequis définis dans la fiche RNCP (niveau scolaire, compétences techniques, aptitudes) via un outil de positionnement formalisé.",
+                newEntrant: {
+                    advice: "Créer un outil de positionnement : QCM de culture mécanique ou guide d'entretien structuré. L'auditeur vérifiera son existence.",
+                    checklist: ["QCM de positionnement technique rédigé (ou guide d'entretien)", "Grille de décision d'admission créée"]
+                },
+                established: {
+                    advice: "Montrer les tests de positionnement remplis et les décisions prises (adaptation du parcours, refus justifié...).",
+                    checklist: ["Tests de positionnement archivés", "Procédure d'adaptation / passerelle en cas de lacunes documentée"]
+                }
+            }
+        ]
+    },
+    {
+        id: 3,
+        title: "Critère 3 : Réalisation de la prestation",
+        desc: "Le cœur de la formation : accompagnement, adaptation, évaluation et certification.",
+        indicators: [
+            {
+                id: 9, text: "Conditions de déroulement — Accueil du bénéficiaire", level: "Majeur",
+                rncpSpecific: "Le règlement intérieur et le livret d'accueil doivent mentionner les règles de sécurité et EPI spécifiques à votre secteur d'activité.",
+                newEntrant: {
+                    advice: "Rédiger le règlement intérieur et le livret d'accueil avant la première session. Les deux documents sont examinés à l'audit initial.",
+                    checklist: ["Règlement intérieur rédigé et daté", "Livret d'accueil stagiaire créé", "Consignes EPI et règles de sécurité intégrées au RI"]
+                },
+                established: {
+                    advice: "Vérifier que chaque stagiaire signe le RI et reçoit le livret. Archiver les émargements.",
+                    checklist: ["RI signé par chaque stagiaire (archive par session)", "Remise livret d'accueil tracée à l'entrée en formation"]
+                },
+                docTemplates: ["reglement"]
+            },
+            {
+                id: 10, text: "Adaptation de la prestation aux besoins des bénéficiaires", level: "Majeur",
+                rncpSpecific: "La modularisation par bloc de compétences est possible en cas de compétences antérieures validées (VAE partielle). Formaliser le parcours individualisé.",
+                newEntrant: {
+                    advice: "Décrire le processus prévu si un stagiaire décroche ou présente des difficultés. L'auditeur vérifie la procédure, pas les cas réels.",
+                    checklist: ["Feuille de suivi individuel vierge créée", "Procédure d'adaptation / rattrapage formalisée"]
+                },
+                established: {
+                    advice: "Montrer des exemples concrets d'adaptations réalisées : module supplémentaire, changement de rythme, support individualisé.",
+                    checklist: ["Fiches de suivi individuel remplies (archive)", "Exemples d'adaptations documentées et datées"]
+                }
+            },
+            {
+                id: 11, text: "Mise en œuvre des modalités d'évaluation des acquis", level: "Majeur",
+                rncpSpecific: "Créer des grilles d'évaluation conformes au référentiel de certification (RC). Les ECF sont obligatoires avant la session de certification finale.",
+                newEntrant: {
+                    advice: "Créer les grilles d'évaluation vierges conformes au référentiel de certification. L'auditeur vérifiera leur pertinence et leur complétude.",
+                    checklist: ["Grilles d'évaluation continue (ECF) créées par bloc", "Sujets d'examens blancs rédigés", "Procédure d'organisation des évaluations"]
+                },
+                established: {
+                    advice: "Présenter des grilles ECF remplies et archivées, avec les décisions prises (poursuite, rattrapage, passage en certification).",
+                    checklist: ["Grilles ECF remplies archivées", "Résultats des évaluations tracés par stagiaire"]
+                },
+                docTemplates: ["grille_ecf"]
+            },
+            {
+                id: 12, text: "Lutte contre les sorties précoces — Suivi de l'assiduité", level: "Majeur",
+                rncpSpecific: "Suivi d'assiduité rigoureux, en particulier pour les formations avec périodes en entreprise ou dans des environnements à risques.",
+                newEntrant: {
+                    advice: "Définir la procédure de gestion des absences : délai de signalement, action de relance, seuil de rupture de formation.",
+                    checklist: ["Procédure de gestion des absences rédigée", "Feuilles d'émargement vierges (matin + après-midi)", "Seuil d'alerte absences défini"]
+                },
+                established: {
+                    advice: "Présenter les feuilles d'émargement archivées et le taux d'assiduité par session. Documenter les actions menées pour les stagiaires en difficulté.",
+                    checklist: ["Feuilles d'émargement archivées par session", "Taux d'assiduité calculé", "Actions de relance tracées"]
+                }
+            },
+            {
+                id: 13, text: "Droits des bénéficiaires et protection des données (RGPD)", level: "Majeur",
+                rncpSpecific: "Affichage légal obligatoire dans les locaux (règlement, contacts, droits). Politique RGPD et procédure de réclamation à mettre en place.",
+                newEntrant: {
+                    advice: "Mettre en place la politique RGPD et la procédure de traitement des réclamations avant l'audit. Prévoir les affichages obligatoires dans l'atelier.",
+                    checklist: ["Politique de confidentialité RGPD rédigée", "Formulaire de consentement stagiaires créé", "Panneau d'affichage légal en atelier installé"]
+                },
+                established: {
+                    advice: "Montrer les réclamations traitées dans les délais et la conformité RGPD maintenue (registre des traitements à jour).",
+                    checklist: ["Registre RGPD des traitements à jour", "Réclamations traitées dans les délais (archive)"]
+                }
+            },
+            {
+                id: 14, text: "Sous-traitance et co-traitance — Contrôle qualité", level: "Majeur",
+                rncpSpecific: "Si des formateurs extérieurs interviennent, formaliser la procédure de sélection et le contrôle qualité. Vérifier leurs qualifications.",
+                newEntrant: {
+                    advice: "Si vous faites appel à des formateurs extérieurs, définir la procédure de sélection et de contrôle qualité des sous-traitants.",
+                    checklist: ["Procédure de sélection des sous-traitants rédigée", "Modèle de contrat prestataire formateur créé", "Grille d'évaluation des intervenants externes"]
+                },
+                established: {
+                    advice: "Présenter les contrats signés et les évaluations annuelles des sous-traitants.",
+                    checklist: ["Contrats sous-traitants signés (archive)", "Évaluations annuelles des intervenants externes"]
+                }
+            },
+            {
+                id: 15, text: "Lien et suivi avec les entreprises d'accueil (alternance)", level: "Majeur",
+                rncpSpecific: "Livret de suivi en entreprise avec les compétences RNCP à valider par bloc, à remplir conjointement par le tuteur et le stagiaire.",
+                newEntrant: {
+                    advice: "Préparer le livret de suivi en entreprise et planifier les visites du formateur référent. Ces documents sont examinés avant la première session.",
+                    checklist: ["Livret de suivi stagiaire en entreprise créé", "Grille d'évaluation tuteur rédigée", "Planning des visites formateur prévu"]
+                },
+                established: {
+                    advice: "Montrer les livrets de suivi remplis et les comptes-rendus de visites en entreprise.",
+                    checklist: ["Livrets de suivi remplis archivés", "Comptes-rendus de visites en entreprise disponibles"]
+                }
+            },
+            {
+                id: 16, text: "Certification — Jury, épreuves et conformité au référentiel", level: "Majeur",
+                rncpSpecific: "Jury obligatoirement composé de professionnels extérieurs au centre. Composition réglementée par le référentiel de certification du titre.",
+                newEntrant: {
+                    advice: "Rédiger le règlement de certification et définir la composition du jury en amont de toute session. C'est un point de vigilance fort pour l'audit initial.",
+                    checklist: ["Règlement de certification rédigé", "Procédure de constitution du jury formalisée", "Modèle de convocation jury créé", "Grilles d'évaluation certification conformes au RC"]
+                },
+                established: {
+                    advice: "Présenter les PV de jury, les dossiers de candidature et les bilans de session de certification.",
+                    checklist: ["PV de jury archivés", "Composition des jurys attestée", "Bilan des sessions de certification disponible"]
+                }
+            }
+        ]
+    },
+    {
+        id: 4,
+        title: "Critère 4 : Moyens pédagogiques, techniques et d'encadrement",
+        desc: "Les ressources humaines et matérielles : locaux, équipements, intervenants et outils pédagogiques.",
+        indicators: [
+            {
+                id: 17, text: "Moyens humains et techniques — Locaux et équipements", level: "Majeur",
+                rncpSpecific: "Constituer l'inventaire complet des équipements et obtenir les attestations de conformité des locaux (ERP). L'auditeur peut demander à visiter les locaux.",
+                newEntrant: {
+                    advice: "Constituer l'inventaire complet et obtenir les attestations de conformité avant l'audit. L'inspecteur peut demander à visiter l'atelier.",
+                    checklist: ["Inventaire matériel complet (équipements, outillage, matériels pédagogiques)", "Bail ou titre de propriété des locaux", "Attestation de conformité ERP", "Plan des locaux (plateau technique + salle de cours)"]
+                },
+                established: {
+                    advice: "Maintenir l'inventaire à jour et documenter les maintenances réalisées sur les équipements.",
+                    checklist: ["Inventaire matériel mis à jour", "Registre de maintenance des équipements", "Renouvellement attestation ERP si nécessaire"]
+                }
+            },
+            {
+                id: 18, text: "Coordination des intervenants et des ressources", level: "Majeur",
+                rncpSpecific: "Organigramme précisant les rôles (formateur, référent handicap, responsable pédagogique). Réunions pédagogiques pour harmoniser les pratiques.",
+                newEntrant: {
+                    advice: "Préparer les contrats ou lettres d'intention des formateurs et l'organigramme fonctionnel.",
+                    checklist: ["Organigramme fonctionnel créé", "Modèle de contrat formateur rédigé", "Planning de réunions pédagogiques prévu"]
+                },
+                established: {
+                    advice: "Présenter les comptes-rendus de réunions pédagogiques et les échanges de coordination entre formateurs.",
+                    checklist: ["Comptes-rendus de réunions pédagogiques (archive)", "Échanges de coordination documentés", "Organigramme mis à jour"]
+                }
+            },
+            {
+                id: 19, text: "Ressources pédagogiques à disposition des bénéficiaires", level: "Mineur",
+                rncpSpecific: "Lister les ressources documentaires et techniques disponibles (manuels, revues sectorielles, bases de données, logiciels). Définir les modalités d'accès pour les stagiaires.",
+                newEntrant: {
+                    advice: "Lister les ressources disponibles et définir les modalités d'accès pour les stagiaires.",
+                    checklist: ["Bibliothèque technique constituée (physique ou numérique)", "Abonnements aux revues techniques sectorielles"]
+                },
+                established: {
+                    advice: "Montrer que les ressources sont à jour et effectivement utilisées par les stagiaires.",
+                    checklist: ["Ressources mises à jour (preuves : dates de publication récentes)", "Preuves d'utilisation par les stagiaires"]
+                }
+            },
+            {
+                id: 20, text: "Environnement numérique de travail et outils digitaux", level: "Mineur",
+                rncpSpecific: "Inventorier les outils numériques disponibles (logiciels métier, bases de données, LMS, plateformes e-learning) et définir leurs usages pédagogiques.",
+                newEntrant: {
+                    advice: "Inventorier les outils numériques disponibles et définir leurs usages pédagogiques.",
+                    checklist: ["Inventaire outils numériques pédagogiques", "Accès aux bases de données techniques vérifiés", "Outil de gestion administrative (LMS/ERP) défini"]
+                },
+                established: {
+                    advice: "Vérifier que les licences sont à jour et que les stagiaires y accèdent effectivement.",
+                    checklist: ["Licences logiciels à jour", "Accès stagiaires aux outils numériques tracé", "Bilan d'utilisation des outils numériques"]
+                }
+            }
+        ]
+    },
+    {
+        id: 5,
+        title: "Critère 5 : Compétences des personnels de la prestation",
+        desc: "Qui forme ? Qualification des formateurs et plan de développement des compétences.",
+        indicators: [
+            {
+                id: 21, text: "Compétences professionnelles et pédagogiques des intervenants", level: "Majeur",
+                rncpSpecific: "Les formateurs doivent justifier de compétences professionnelles dans le domaine du titre + expérience significative + formation pédagogique (CQFP ou équivalent).",
+                newEntrant: {
+                    advice: "Constituer la CVthèque des formateurs recrutés ou pressentis et la matrice de compétences.",
+                    checklist: ["CV détaillés des formateurs", "Copies diplômes et certifications", "Matrice de compétences (tableau formateur × compétences)"]
+                },
+                established: {
+                    advice: "Mettre à jour la matrice de compétences et les CV, notamment sur les nouvelles technologies (électrique, hybride).",
+                    checklist: ["Matrice de compétences mise à jour", "Entretiens professionnels annuels des formateurs conduits"]
+                }
+            },
+            {
+                id: 22, text: "Formation continue et développement des compétences des formateurs", level: "Majeur",
+                rncpSpecific: "Plan de développement des compétences obligatoire. La veille technologique et sectorielle des formateurs doit être tracée et actualisée.",
+                newEntrant: {
+                    advice: "Établir un plan de développement des compétences prévisionnel pour les 12 prochains mois.",
+                    checklist: ["Plan de développement des compétences (PDC) prévisionnel rédigé"]
+                },
+                established: {
+                    advice: "Présenter les formations suivies par les formateurs et leur impact sur les pratiques pédagogiques.",
+                    checklist: ["Attestations de formations suivies (archive)", "PDC réalisé vs. prévu documenté", "Impact sur les pratiques pédagogiques noté"]
+                }
+            }
+        ]
+    },
+    {
+        id: 6,
+        title: "Critère 6 : Veille de l'environnement",
+        desc: "Comment restez-vous à jour sur les réglementations, les métiers et les pratiques pédagogiques ?",
+        indicators: [
+            {
+                id: 23, text: "Veille légale et réglementaire (formation professionnelle)", level: "Majeur",
+                rncpSpecific: "Veille sur l'évolution du titre RNCP (France Compétences), la convention collective sectorielle, les obligations Qualiopi et CPF.",
+                newEntrant: {
+                    advice: "Identifier les sources d'information officielles et définir la procédure de veille (qui, quand, comment).",
+                    checklist: ["Procédure de veille réglementaire rédigée", "Abonnements aux alertes France Compétences / Légifrance", "Abonnement à une newsletter ou revue sectorielle"]
+                },
+                established: {
+                    advice: "Présenter les dossiers de veille produits et les mises à jour effectuées dans les documents internes.",
+                    checklist: ["Dossiers de veille réglementaire produits (archive)", "Modifications apportées aux documents suite à veille"]
+                }
+            },
+            {
+                id: 24, text: "Veille sur les métiers et les compétences visées", level: "Majeur",
+                rncpSpecific: "Suivi des évolutions technologiques et métiers du secteur. Constituer un dossier de veille technique alimenté par des sources professionnelles.",
+                newEntrant: {
+                    advice: "Créer un dossier de veille technique et s'abonner aux publications professionnelles du secteur.",
+                    checklist: ["Dossier de veille technique créé", "Abonnement à une revue professionnelle sectorielle", "Veille constructeurs / éditeurs de référence (bulletins techniques)"]
+                },
+                established: {
+                    advice: "Montrer comment la veille métier a influencé les contenus pédagogiques.",
+                    checklist: ["Revues techniques collectées et datées", "Mise à jour des contenus de formation suite à veille documentée"]
+                }
+            },
+            {
+                id: 25, text: "Veille sur les innovations pédagogiques", level: "Majeur",
+                rncpSpecific: "Participation à des événements sectoriels (salons, webinaires). Exploration des innovations pédagogiques adaptées à votre domaine.",
+                newEntrant: {
+                    advice: "Planifier la participation à des événements sectoriels (salons, webinaires) pour la première année.",
+                    checklist: ["Planning de participation à des webinaires/salons prévu", "Abonnement à des newsletters pédagogiques"]
+                },
+                established: {
+                    advice: "Présenter les participations effectives et les innovations pédagogiques adoptées suite à cette veille.",
+                    checklist: ["Attestations de participation webinaires/salons (archive)", "Nouvelles méthodes pédagogiques adoptées documentées"]
+                }
+            },
+            {
+                id: 26, text: "Veille sur les exigences liées aux publics en situation de handicap (PSH)", level: "Majeur",
+                rncpSpecific: "Nommer le référent handicap. Évaluer l'accessibilité des locaux et constituer le réseau de partenaires (AGEFIPH, Cap Emploi, MDPH).",
+                newEntrant: {
+                    advice: "Nommer le référent handicap et constituer le réseau de partenaires (AGEFIPH, Cap Emploi, MDPH).",
+                    checklist: ["Nomination référent handicap formalisée", "Liste partenaires handicap (Agefiph, Cap Emploi)", "Procédure d'accueil stagiaire PSH rédigée"]
+                },
+                established: {
+                    advice: "Documenter les aménagements réalisés pour les stagiaires PSH et le réseau de partenaires actif.",
+                    checklist: ["Aménagements PSH réalisés documentés", "Réseau partenaires handicap actif et mis à jour", "Bilan annuel PSH"]
+                }
+            }
+        ]
+    },
+    {
+        id: 7,
+        title: "Critère 7 : Amélioration continue",
+        desc: "Collecte des appréciations, traitement des réclamations, démarche d'amélioration continue du système qualité.",
+        indicators: [
+            {
+                id: 27, text: "Écoute et recueil des appréciations de toutes les parties prenantes", level: "Majeur",
+                rncpSpecific: "Inclure toutes les parties prenantes dans les enquêtes : stagiaires, entreprises partenaires, tuteurs, financeurs (OPCO, CPF, etc.).",
+                newEntrant: {
+                    advice: "Identifier toutes les parties prenantes et planifier les enquêtes annuelles. Créer les modèles de questionnaires pour chaque type de partie prenante.",
+                    checklist: ["Cartographie des parties prenantes réalisée", "Planning d'enquête annuel établi", "Modèle questionnaire financeurs créé", "Modèle questionnaire entreprises partenaires créé"]
+                },
+                established: {
+                    advice: "Présenter les enquêtes réalisées avec les différentes parties prenantes et les taux de réponse obtenus.",
+                    checklist: ["Enquêtes réalisées auprès de toutes les parties prenantes (archive)", "Taux de réponse calculé et commenté"]
+                }
+            },
+            {
+                id: 28, text: "Traitement et analyse des appréciations — Mesure de satisfaction", level: "Majeur",
+                rncpSpecific: "Analyse des retours sur les points clés : qualité pédagogique, adéquation des équipements, conditions d'accueil. Définir des seuils d'alerte.",
+                newEntrant: {
+                    advice: "Définir la procédure d'analyse des questionnaires et les seuils d'alerte qui déclenchent une action corrective.",
+                    checklist: ["Procédure de traitement des questionnaires rédigée", "Tableau d'analyse des résultats créé", "Seuils d'alerte définis (ex: < 3.5/5 = action requise)"]
+                },
+                established: {
+                    advice: "Présenter les résultats d'enquêtes analysés avec les actions décidées et leur suivi.",
+                    checklist: ["Résultats d'enquêtes analysés (archive)", "Actions décidées suite aux résultats documentées", "Suivi des actions engagées"]
+                },
+                docTemplates: ["questionnaire_satisfaction"]
+            },
+            {
+                id: 29, text: "Suivi et mise en œuvre des actions d'amélioration", level: "Majeur",
+                rncpSpecific: "Plan d'Action Qualité (PAQ) avec suivi des actions correctives. Chaque action doit avoir un responsable, une échéance et un indicateur de résultat.",
+                newEntrant: {
+                    advice: "Créer le Plan d'Action Qualité (PAQ) vierge avec la structure attendue par l'auditeur.",
+                    checklist: ["Plan d'Action Qualité (PAQ) modèle créé", "Registre des actions correctives mis en place", "Indicateurs de suivi des améliorations définis"]
+                },
+                established: {
+                    advice: "Présenter le PAQ réalisé avec les actions closes et en cours, et le bilan annuel qualité.",
+                    checklist: ["PAQ avec actions closes et en cours (archive)", "Bilan annuel qualité réalisé", "Revue de direction annuelle conduite et tracée"]
+                },
+                docTemplates: ["plan_action_qualite"]
+            },
+            {
+                id: 30, text: "Recueil des appréciations des bénéficiaires à chaud et à froid", level: "Majeur",
+                rncpSpecific: "Questionnaire stagiaire à chaud en fin de formation + enquête d'insertion à 6 mois post-formation (obligatoire pour les titres RNCP).",
+                newEntrant: {
+                    advice: "Créer les modèles de questionnaires de satisfaction pour toutes les parties (stagiaires à chaud, tuteurs, financeurs).",
+                    checklist: ["Modèle questionnaire satisfaction stagiaire (à chaud)", "Modèle questionnaire stagiaire à 6 mois (à froid)", "Modèle questionnaire tuteur entreprise"]
+                },
+                established: {
+                    advice: "Présenter les questionnaires complétés, le taux de satisfaction global et les enquêtes d'insertion.",
+                    checklist: ["Questionnaires remplis archivés par session", "Taux de satisfaction global calculé", "Enquêtes d'insertion à 6 mois menées"]
+                },
+                docTemplates: ["questionnaire_satisfaction"]
+            },
+            {
+                id: 31, text: "Traitement des réclamations et non-conformités", level: "Majeur",
+                rncpSpecific: "Affichage de la procédure de réclamation obligatoire dans les locaux de formation. Registre des réclamations à tenir à jour.",
+                newEntrant: {
+                    advice: "Créer la procédure de traitement des réclamations avec les délais définis et le formulaire associé.",
+                    checklist: ["Procédure de réclamation rédigée (délais, escalade)", "Formulaire de réclamation créé", "Registre des réclamations initialisé", "Affichage de la procédure en formation"]
+                },
+                established: {
+                    advice: "Présenter le registre des réclamations tenu et le bilan annuel (nombre, délais, résolutions).",
+                    checklist: ["Registre des réclamations tenu et à jour", "Délais de traitement respectés (10j ouvrés)", "Bilan annuel des réclamations"]
+                }
+            },
+            {
+                id: 32, text: "Démarche d'amélioration continue du système qualité", level: "Majeur",
+                rncpSpecific: "Réunions bilan de fin de session avec les formateurs. Mise à jour des indicateurs et revue de direction annuelle documentée.",
+                newEntrant: {
+                    advice: "Créer la trame de réunion bilan et le calendrier des revues qualité pour la première année.",
+                    checklist: ["Trame de réunion bilan de session rédigée", "Calendrier des revues qualité planifié"]
+                },
+                established: {
+                    advice: "Présenter les comptes-rendus de réunions bilan et les indicateurs d'amélioration mesurés dans le temps.",
+                    checklist: ["Comptes-rendus de réunions bilan (archive)", "Indicateurs qualité mesurés et comparés dans le temps", "Actions d'amélioration tracées et clôturées"]
+                }
+            }
+        ]
+    }
+];
+
+// =============================================================
+// 2. ÉTAT DE L'APPLICATION + PERSISTANCE LOCALSTORAGE
+// =============================================================
+
+const STORAGE_KEY = 'qms_manager_v2';
+
+let appState = {
+    mode: 'newEntrant',
+    checkedItems: {},
+    fiches: {},
+    currentView: 'dashboard',
+    currentCriterionId: null,
+    rncpConfig: null
+};
+
+function saveState() {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+}
+
+function loadState() {
+    try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved) {
+            const parsed = JSON.parse(saved);
+            appState = Object.assign({}, appState, parsed);
+        }
+    } catch (e) { /* ignore */ }
+}
+
+// =============================================================
+// 3. GESTION DU MODE (Nouvel Entrant / Établi)
+// =============================================================
+
+function setMode(mode) {
+    appState.mode = mode;
+    saveState();
+    renderModeBanner();
+    renderSidebarMode();
+    if (appState.currentView === 'criteria' && appState.currentCriterionId !== null) {
+        const criterion = criteriaData.find(c => c.id === appState.currentCriterionId);
+        if (criterion) renderCriterionDetails(criterion);
+    }
+    calculateProgress();
+}
+
+function renderModeBanner() {
+    const banner = document.getElementById('mode-banner');
+    const isNE = appState.mode === 'newEntrant';
+    banner.className = `sticky top-0 z-50 no-print ${isNE ? 'bg-blue-700' : 'bg-green-700'}`;
+    banner.innerHTML = `
+        <div class="max-w-7xl mx-auto px-4 py-2 flex items-center justify-between gap-4">
+            <span class="text-white text-sm font-semibold">${isNE ? '🆕 Mode actif : Nouvel Entrant' : '✅ Mode actif : Organisme Établi'}</span>
+            <div class="flex gap-2">
+                <button onclick="setMode('newEntrant')"
+                    class="text-xs px-3 py-1.5 rounded font-semibold transition ${isNE ? 'bg-white text-blue-700' : 'bg-blue-700 text-white hover:bg-blue-800'}">
+                    🆕 Nouvel Entrant
+                </button>
+                <button onclick="setMode('established')"
+                    class="text-xs px-3 py-1.5 rounded font-semibold transition ${!isNE ? 'bg-white text-green-700' : 'bg-green-700 text-white hover:bg-green-800'}">
+                    ✅ Organisme Établi
+                </button>
+            </div>
+        </div>
+    `;
+}
+
+function renderSidebarMode() {
+    const isNE = appState.mode === 'newEntrant';
+    const note = document.getElementById('sidebar-mode-note');
+    note.className = `p-2 rounded text-xs italic mt-1 ${isNE ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-green-50 text-green-700 border border-green-200'}`;
+    note.innerHTML = isNE
+        ? 'ℹ️ Mode Nouvel Entrant : les indicateurs non applicables sont signalés.'
+        : '✅ Mode Établi : des preuves réelles sont requises par l\'auditeur.';
+
+    const tips = document.getElementById('sidebar-tips');
+    if (isNE) {
+        tips.className = 'bg-blue-700 text-white rounded-lg p-4 shadow text-sm';
+        tips.innerHTML = `<h3 class="font-bold text-yellow-300 mb-2">💡 Note Auditeur — Nouvel Entrant</h3>
+            <p class="text-blue-100 mb-1">L'auditeur vérifie la <strong>formalisation</strong> des processus : procédures écrites, modèles de documents, capacité à les mettre en œuvre.</p>
+            <p class="text-xs text-blue-200">Pas d'historique requis. Préparez vos modèles vierges.</p>`;
+    } else {
+        tips.className = 'bg-green-700 text-white rounded-lg p-4 shadow text-sm';
+        tips.innerHTML = `<h3 class="font-bold text-yellow-300 mb-2">💡 Note Auditeur — Établi</h3>
+            <p class="text-green-100 mb-1">L'auditeur vérifie les <strong>preuves réelles</strong> : archives de sessions, questionnaires remplis, PV de jury, indicateurs de résultats.</p>
+            <p class="text-xs text-green-200">Préparez vos archives et démontrez l'amélioration continue.</p>`;
+    }
+}
+
+// =============================================================
+// 4. NAVIGATION
+// =============================================================
+
+function switchView(viewName, criterionId) {
+    appState.currentView = viewName;
+    document.getElementById('view-dashboard').classList.toggle('hidden', viewName !== 'dashboard');
+    document.getElementById('view-criteria').classList.toggle('hidden', viewName !== 'criteria');
+    document.getElementById('view-rncp').classList.toggle('hidden', viewName !== 'rncp');
+    if (viewName === 'rncp') { initRncpDraft(); renderRncpView(); }
+}
+
+window.openCriterion = function(id) {
+    const criterion = criteriaData.find(c => c.id === id);
+    if (!criterion) return;
+    appState.currentCriterionId = id;
+    switchView('criteria');
+    renderCriterionDetails(criterion);
+};
+
+function renderNav() {
+    const nav = document.getElementById('criteria-nav');
+    nav.innerHTML = criteriaData.map(c => {
+        const total = getChecklistForCriteria(c);
+        const checked = total.filter(k => appState.checkedItems[k]).length;
+        const pct = total.length ? Math.round((checked / total.length) * 100) : 0;
+        return `<li>
+            <button onclick="openCriterion(${c.id})" class="w-full text-left px-4 py-2.5 hover:bg-gray-50 flex justify-between items-center transition text-sm text-gray-600">
+                <span>Critère ${c.id}</span>
+                <div class="flex items-center gap-2">
+                    <div class="w-12 h-1.5 bg-gray-200 rounded-full overflow-hidden">
+                        <div class="h-full bg-audit-accent rounded-full" style="width:${pct}%"></div>
+                    </div>
+                    <span class="text-xs text-gray-400 w-8 text-right">${pct}%</span>
+                </div>
+            </button>
+        </li>`;
+    }).join('');
+}
+
+// =============================================================
+// 5. CALCUL DE PROGRESSION
+// =============================================================
+
+function getActiveChecklist(ind) {
+    if (appState.mode === 'newEntrant') {
+        if (ind.newEntrant.isNA) return [];
+        return ind.newEntrant.checklist || [];
+    }
+    return ind.established.checklist || [];
+}
+
+function getCheckKey(indId, idx) {
+    return `${appState.mode === 'newEntrant' ? 'ne' : 'et'}_${indId}_${idx}`;
+}
+
+function getChecklistForCriteria(criterion) {
+    const keys = [];
+    criterion.indicators.forEach(ind => {
+        getActiveChecklist(ind).forEach((_, idx) => {
+            keys.push(getCheckKey(ind.id, idx));
+        });
+    });
+    return keys;
+}
+
+function calculateProgress() {
+    let totalItems = 0, checkedCount = 0;
+    criteriaData.forEach(c => {
+        c.indicators.forEach(ind => {
+            const list = getActiveChecklist(ind);
+            list.forEach((_, idx) => {
+                totalItems++;
+                if (appState.checkedItems[getCheckKey(ind.id, idx)]) checkedCount++;
+            });
+        });
+    });
+
+    const pct = totalItems === 0 ? 0 : Math.round((checkedCount / totalItems) * 100);
+    const remaining = totalItems - checkedCount;
+
+    document.getElementById('header-progress').textContent = `${pct}% Prêt`;
+    document.getElementById('stat-checked').textContent = checkedCount;
+    document.getElementById('stat-total').textContent = totalItems;
+    document.getElementById('stat-remaining').textContent = remaining;
+
+    const validatedFiches = Object.values(appState.fiches).filter(f => f && f.statut === 'Validé').length;
+    document.getElementById('stat-fiches').textContent = validatedFiches;
+
+    if (progressChart) {
+        progressChart.data.datasets[0].data = [pct, 100 - pct];
+        progressChart.update('none');
+    }
+
+    renderNav();
+}
+
+// =============================================================
+// 6. RENDER — INDICATEURS
+// =============================================================
+
+function renderCriterionDetails(criterion) {
+    document.getElementById('criteria-title').textContent = criterion.title;
+    document.getElementById('criteria-desc').textContent = criterion.desc;
+
+    const isNE = appState.mode === 'newEntrant';
+    const container = document.getElementById('indicators-container');
+
+    container.innerHTML = criterion.indicators.map(ind => {
+        const modeData = isNE ? ind.newEntrant : ind.established;
+        const isNA = isNE && ind.newEntrant.isNA;
+        const checklist = getActiveChecklist(ind);
+        const fiche = appState.fiches[ind.id] || null;
+        const ficheStatutHtml = fiche ? ficheStatutBadge(fiche.statut) : `<span class="text-xs text-gray-400">Aucune fiche</span>`;
+
+        const docsHtml = (ind.docTemplates && ind.docTemplates.length > 0)
+            ? ind.docTemplates.map(key => `
+                <button onclick="openDocModal('${key}')" class="inline-flex items-center gap-1 text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-2 py-1 rounded transition">
+                    📄 ${DOC_TEMPLATES[key].name}
+                </button>`).join('')
+            : '';
+
+        return `
+        <div class="indicator-card bg-white rounded-lg border border-gray-200 p-5 relative ${isNA ? 'opacity-60' : ''}">
+            ${isNA ? `<div class="absolute top-3 right-3 bg-gray-100 text-gray-500 text-xs font-bold px-2 py-1 rounded border">⚠ Non Applicable — 1ère session</div>` : ''}
+
+            <!-- Header -->
+            <div class="flex flex-wrap items-center gap-2 mb-3">
+                <span class="bg-audit-primary text-white text-xs font-bold px-2 py-0.5 rounded">Indicateur ${ind.id}</span>
+                <span class="text-xs font-bold px-2 py-0.5 rounded border ${ind.level === 'Majeur' ? 'border-red-400 text-red-600' : 'border-gray-300 text-gray-500'}">${ind.level}</span>
+                <span class="text-xs px-2 py-0.5 rounded ${isNE ? 'badge-ne' : 'badge-et'}">${isNE ? '🆕 NE' : '✅ Établi'}</span>
+                ${ficheStatutHtml}
+            </div>
+            <h4 class="font-bold text-gray-800 text-base mb-4">${ind.text}</h4>
+
+            <!-- Context Cards -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-sm mb-4">
+                <div class="${isNE ? 'bg-blue-50 border-l-4 border-blue-400' : 'bg-green-50 border-l-4 border-green-400'} p-3 rounded-r">
+                    <div class="font-bold ${isNE ? 'text-blue-800' : 'text-green-800'} mb-1">${isNE ? '🆕 Nouvel Entrant' : '✅ Organisme Établi'}</div>
+                    <p class="${isNE ? 'text-blue-700' : 'text-green-700'} leading-snug">${modeData.advice}</p>
+                </div>
+                <div class="${hasAiGuidance(ind.id) ? 'bg-blue-50 border-l-4 border-blue-500' : 'bg-amber-50 border-l-4 border-audit-accent'} p-3 rounded-r">
+                    <div class="font-bold ${hasAiGuidance(ind.id) ? 'text-blue-700' : 'text-audit-accent'} mb-1 flex items-center gap-2">
+                        🎯 ${appState.rncpConfig ? appState.rncpConfig.code : 'Votre RNCP'} — Contexte spécifique
+                        ${hasAiGuidance(ind.id) ? '<span class="text-xs bg-blue-600 text-white px-1.5 py-0.5 rounded font-normal">🤖 Analyse IA</span>' : ''}
+                    </div>
+                    <p class="${hasAiGuidance(ind.id) ? 'text-blue-800' : 'text-gray-700'} leading-snug whitespace-pre-line">${getRncpGuidance(ind)}</p>
+                </div>
+            </div>
+
+            <!-- Checklist -->
+            ${isNA ? `<div class="bg-gray-50 p-3 rounded text-sm text-gray-500 italic">Cet indicateur ne sera audité qu'à partir de la 2ème session.</div>` : `
+            <div class="border-t pt-4">
+                <div class="flex justify-between items-center mb-2">
+                    <h5 class="text-xs font-bold text-gray-500 uppercase tracking-wide">Documents & Preuves à produire</h5>
+                    <span class="text-xs text-gray-400">${checklist.filter((_, idx) => appState.checkedItems[getCheckKey(ind.id, idx)]).length}/${checklist.length}</span>
+                </div>
+                <div class="space-y-1.5">
+                    ${checklist.map((item, idx) => {
+                        const key = getCheckKey(ind.id, idx);
+                        const isChecked = !!appState.checkedItems[key];
+                        return `<label class="flex items-center gap-3 cursor-pointer hover:bg-gray-50 p-1.5 rounded transition group">
+                            <input type="checkbox" class="w-4 h-4 accent-amber-500 shrink-0" onchange="toggleCheck('${key}')" ${isChecked ? 'checked' : ''}>
+                            <span class="text-sm text-gray-700 ${isChecked ? 'line-through text-gray-400' : ''}">${item}</span>
+                        </label>`;
+                    }).join('')}
+                </div>
+            </div>`}
+
+            <!-- Actions Footer -->
+            <div class="mt-4 pt-3 border-t flex flex-wrap gap-2 items-center">
+                <button onclick="openFicheModal(${ind.id}, '${ind.text.replace(/'/g, "\\'")}', '${ind.level}')"
+                    class="text-xs bg-audit-primary hover:bg-slate-700 text-white px-3 py-1.5 rounded transition">
+                    📋 Fiche de suivi
+                </button>
+                ${docsHtml}
+            </div>
+        </div>`;
+    }).join('');
+}
+
+function ficheStatutBadge(statut) {
+    const styles = {
+        'Validé': 'bg-green-100 text-green-700',
+        'En cours': 'bg-yellow-100 text-yellow-700',
+        'A réviser': 'bg-red-100 text-red-700',
+        'A créer': 'bg-gray-100 text-gray-500'
+    };
+    const cls = styles[statut] || styles['A créer'];
+    return `<span class="text-xs font-semibold px-2 py-0.5 rounded ${cls}">${statut}</span>`;
+}
+
+// =============================================================
+// 7. CHECKBOXES
+// =============================================================
+
+window.toggleCheck = function(key) {
+    appState.checkedItems[key] = !appState.checkedItems[key];
+    saveState();
+    calculateProgress();
+};
+
+// =============================================================
+// 8. FICHE DE SUIVI
+// =============================================================
+
+window.openFicheModal = function(indId, title, level) {
+    const fiche = appState.fiches[indId] || {};
+    document.getElementById('fiche-ind-id').value = indId;
+    document.getElementById('modal-fiche-title').textContent = `Indicateur ${indId} — ${title}`;
+    document.getElementById('fiche-responsable').value = fiche.responsable || '';
+    document.getElementById('fiche-statut').value = fiche.statut || 'A créer';
+    document.getElementById('fiche-date-creation').value = fiche.dateCreation || '';
+    document.getElementById('fiche-date-revision').value = fiche.dateRevision || '';
+    document.getElementById('fiche-lien').value = fiche.lien || '';
+    document.getElementById('fiche-notes').value = fiche.notes || '';
+    document.getElementById('modal-fiche').classList.remove('hidden');
+};
+
+window.closeFicheModal = function() {
+    document.getElementById('modal-fiche').classList.add('hidden');
+};
+
+window.saveFiche = function() {
+    const indId = parseInt(document.getElementById('fiche-ind-id').value);
+    appState.fiches[indId] = {
+        responsable: document.getElementById('fiche-responsable').value,
+        statut: document.getElementById('fiche-statut').value,
+        dateCreation: document.getElementById('fiche-date-creation').value,
+        dateRevision: document.getElementById('fiche-date-revision').value,
+        lien: document.getElementById('fiche-lien').value,
+        notes: document.getElementById('fiche-notes').value
+    };
+    saveState();
+    closeFicheModal();
+    calculateProgress();
+    if (appState.currentCriterionId !== null) {
+        const criterion = criteriaData.find(c => c.id === appState.currentCriterionId);
+        if (criterion) renderCriterionDetails(criterion);
+    }
+};
+
+// =============================================================
+// 9. GÉNÉRATEUR DE DOCUMENTS
+// =============================================================
+
+window.openDocModal = function(templateKey) {
+    const tpl = DOC_TEMPLATES[templateKey];
+    if (!tpl) return;
+    const rncpLabel = appState.rncpConfig ? ` [${appState.rncpConfig.code}]` : '';
+    document.getElementById('modal-doc-title').textContent = tpl.name + rncpLabel;
+    document.getElementById('modal-doc-content').textContent = getFilledDocContent(templateKey);
+    document.getElementById('modal-doc-content').dataset.key = templateKey;
+    document.getElementById('modal-doc').classList.remove('hidden');
+};
+
+window.closeDocModal = function() {
+    document.getElementById('modal-doc').classList.add('hidden');
+};
+
+window.downloadDocTxt = function() {
+    const key = document.getElementById('modal-doc-content').dataset.key;
+    const tpl = DOC_TEMPLATES[key];
+    const content = getFilledDocContent(key);
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    const suffix = appState.rncpConfig ? `_${appState.rncpConfig.code}` : '';
+    a.download = tpl.name.replace(/[^a-z0-9]/gi, '_') + suffix + '.txt';
+    a.click();
+};
+
+window.printDoc = function() {
+    const key = document.getElementById('modal-doc-content').dataset.key;
+    const tpl = DOC_TEMPLATES[key];
+    const content = getFilledDocContent(key);
+    const rncp = appState.rncpConfig;
+    const subtitle = rncp ? `${rncp.code} — ${rncp.titre}` : 'Titre professionnel non configuré';
+    const w = window.open('', '_blank');
+    w.document.write(`<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><title>${tpl.name}</title>
+        <style>body{font-family:monospace;font-size:12px;line-height:1.6;margin:2cm;white-space:pre-wrap;color:#111;}
+        h1{font-size:14px;margin-bottom:0.25em;} h2{font-size:11px;color:#666;font-weight:normal;margin-bottom:1em;}
+        @media print{body{margin:1.5cm;} .no-print{display:none;}}</style></head>
+        <body><h1>${tpl.name}</h1><h2>${subtitle}</h2>${content}
+        <br><br><button class="no-print" onclick="window.print()">🖨 Imprimer / Sauvegarder en PDF</button></body></html>`);
+    w.document.close();
+};
+
+// =============================================================
+// 10. EXPORT PDF (jsPDF)
+// =============================================================
+
+window.exportPDF = function() {
+    if (!window.jspdf) {
+        alert('Libraire PDF non chargée. Vérifiez votre connexion internet.');
+        return;
+    }
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ orientation: 'p', unit: 'mm', format: 'a4' });
+    const isNE = appState.mode === 'newEntrant';
+    const modeLabel = isNE ? 'Nouvel Entrant' : 'Organisme Établi';
+    const today = new Date().toLocaleDateString('fr-FR');
+
+    const W = 210, L = 297, M = 15, CW = W - M * 2;
+    let y = M;
+
+    const fillRect = (x, yw, w, h, r, g, b) => { doc.setFillColor(r, g, b); doc.rect(x, yw, w, h, 'F'); };
+    const text = (str, x, yw, opts) => doc.text(str, x, yw, opts);
+
+    // Cover
+    fillRect(0, 0, W, L, 71, 85, 105);
+    doc.setTextColor(255, 255, 255);
+    doc.setFontSize(24); doc.setFont('helvetica', 'bold');
+    text('QMS MANAGER v2.0', M, 50);
+    doc.setFontSize(14); doc.setFont('helvetica', 'normal');
+    text('Rapport de Conformité Qualiopi', M, 62);
+    doc.setFontSize(11);
+    const rncpLabel = appState.rncpConfig ? `${appState.rncpConfig.code} — ${appState.rncpConfig.titre}` : 'Titre professionnel non configuré';
+    text(rncpLabel, M, 74);
+
+    fillRect(M, 90, CW, 30, 180, 150, 50);
+    doc.setTextColor(30, 30, 30);
+    doc.setFontSize(12); doc.setFont('helvetica', 'bold');
+    text(`Mode : ${modeLabel}`, M + 5, 103);
+    doc.setFont('helvetica', 'normal');
+    text(`Généré le : ${today}`, M + 5, 112);
+
+    // Progress summary
+    let total = 0, checked = 0;
+    criteriaData.forEach(c => c.indicators.forEach(ind => {
+        const list = getActiveChecklist(ind);
+        list.forEach((_, idx) => {
+            total++;
+            if (appState.checkedItems[getCheckKey(ind.id, idx)]) checked++;
+        });
+    }));
+    const pct = total ? Math.round((checked / total) * 100) : 0;
+
+    doc.setTextColor(255, 255, 255);
+    doc.setFontSize(36); doc.setFont('helvetica', 'bold');
+    text(`${pct}%`, M, 160);
+    doc.setFontSize(12); doc.setFont('helvetica', 'normal');
+    text(`d'avancement (${checked}/${total} éléments)`, M, 172);
+
+    const validFiches = Object.values(appState.fiches).filter(f => f && f.statut === 'Validé').length;
+    text(`Fiches de suivi validées : ${validFiches}`, M, 183);
+
+    // Detail pages
+    criteriaData.forEach((criterion, ci) => {
+        doc.addPage();
+        y = M;
+
+        fillRect(M, y, CW, 12, 71, 85, 105);
+        doc.setTextColor(255, 255, 255);
+        doc.setFontSize(11); doc.setFont('helvetica', 'bold');
+        text(criterion.title, M + 3, y + 8);
+        y += 18;
+
+        criterion.indicators.forEach(ind => {
+            const checklist = getActiveChecklist(ind);
+            const isNA = isNE && ind.newEntrant.isNA;
+            const fiche = appState.fiches[ind.id];
+
+            if (y > L - 50) { doc.addPage(); y = M; }
+
+            doc.setTextColor(50, 50, 50);
+            doc.setFontSize(9); doc.setFont('helvetica', 'bold');
+            fillRect(M, y, CW, 8, 240, 240, 240);
+            doc.setTextColor(30, 30, 30);
+            text(`Ind. ${ind.id} — ${ind.text} [${ind.level}]`, M + 2, y + 5.5);
+            y += 10;
+
+            if (isNA) {
+                doc.setFont('helvetica', 'italic'); doc.setFontSize(8); doc.setTextColor(100, 100, 100);
+                text('⚠ Non Applicable pour Nouvel Entrant', M + 4, y);
+                y += 6;
+            } else {
+                checklist.forEach((item, idx) => {
+                    if (y > L - 15) { doc.addPage(); y = M; }
+                    const done = !!appState.checkedItems[getCheckKey(ind.id, idx)];
+                    doc.setFont('helvetica', done ? 'normal' : 'normal');
+                    doc.setTextColor(done ? 100 : 40, done ? 140 : 40, done ? 100 : 40);
+                    doc.setFontSize(8);
+                    const mark = done ? '✓' : '○';
+                    const lines = doc.splitTextToSize(`${mark} ${item}`, CW - 8);
+                    lines.forEach(line => {
+                        text(line, M + 4, y);
+                        y += 5;
+                    });
+                });
+            }
+
+            if (fiche) {
+                doc.setTextColor(80, 80, 150); doc.setFontSize(7); doc.setFont('helvetica', 'italic');
+                text(`  Fiche: ${fiche.statut || '—'} | Resp: ${fiche.responsable || '—'} | Rév: ${fiche.dateRevision || '—'}`, M + 4, y);
+                y += 5;
+            }
+            y += 3;
+        });
+    });
+
+    doc.save(`rapport-qualiopi-${today.replace(/\//g, '-')}.pdf`);
+};
+
+// =============================================================
+// 11. RNCP — IMPORT / CONFIGURATION / GUIDAGE PERSONNALISÉ
+// =============================================================
+
+
+let _rncpActiveTab = 1;
+let _rncpDraft = null;
+let _rncpInitialized = false;
+let _backendMode = false;
+let _uploadedDocs = {};
+let _latestAnalysis = null;
+
+function initRncpDraft() {
+    if (_rncpInitialized && _rncpDraft) return; // keep draft across tab switches
+    _rncpDraft = JSON.parse(JSON.stringify(appState.rncpConfig || { blocs: [], prerequis: [], epreuves: [], equipements: [], securite: [] }));
+    _rncpInitialized = true;
+}
+
+// --- Guidage par indicateur basé sur la config RNCP ---
+
+function hasAiGuidance(indId) {
+    return !!(
+        _latestAnalysis &&
+        _latestAnalysis.result &&
+        _latestAnalysis.result.qualiopi_guidance &&
+        _latestAnalysis.result.qualiopi_guidance[String(indId)]
+    );
+}
+
+function getRncpGuidance(ind) {
+    // Priorité à l'analyse IA REAC/REV si disponible
+    if (hasAiGuidance(ind.id)) {
+        const g = _latestAnalysis.result.qualiopi_guidance[String(ind.id)];
+        let text = g.conseil || '';
+        if (g.preuves && g.preuves.length) {
+            text += '\n\n📎 Preuves à matérialiser : ' + g.preuves.join(' | ');
+        }
+        return text;
+    }
+    const rncp = appState.rncpConfig;
+    if (!rncp) return ind.rncpSpecific;
+    const blocs = rncp.blocs || [];
+    const blocsLabel = blocs.map(b => `${b.num} — ${b.titre}`).join(' | ');
+    const nBlocs = blocs.length;
+    const prereqs = (rncp.prerequis || []).join(', ');
+    const equip = (rncp.equipements || []).slice(0, 3).join(', ');
+    const secu = (rncp.securite || []).join(', ');
+    const jury = rncp.jury || 'Professionnels extérieurs';
+    const epreuves = (rncp.epreuves || []).join(' ; ');
+    const domaine = rncp.domaine || rncp.nsf || rncp.code;
+    const G = {
+        1:  `Mentionner le code ${rncp.code}, le titre "${rncp.titre}" (Niv. ${rncp.niveau}), le certificateur "${rncp.certificateur}". Afficher les taux et passerelles.`,
+        2:  `Indicateurs clés pour ${rncp.code} : taux de certification par bloc (${blocsLabel}), taux d'insertion à 6 mois.`,
+        3:  `Taux d'obtention de la certification ${rncp.code} à afficher. Lien vers la fiche France Compétences.`,
+        4:  `Analyser les besoins en lien avec les prérequis ${rncp.code} : ${prereqs}.`,
+        5:  `Objectifs à formuler sur les ${nBlocs} blocs : ${blocsLabel}. Utiliser des verbes d'action mesurables.`,
+        6:  `Contenus structurés autour de ${nBlocs} blocs : ${blocsLabel}. Alterner théorie et pratique sur "${domaine}".`,
+        7:  `Convention de stage précisant les blocs à valider en entreprise : ${blocsLabel}. Livret de suivi adapté au secteur "${domaine}".`,
+        8:  `Tester les prérequis ${rncp.code} avant entrée en formation : ${prereqs}.`,
+        9:  `Livret d'accueil mentionnant les EPI requis (${secu || 'selon domaine'}) et les consignes de "${domaine}".`,
+        10: `Adaptation par bloc possible : ${blocsLabel}. Modularisation conforme au RC de ${rncp.code}.`,
+        11: `Grilles ECF conformes au RC du ${rncp.code} pour chacun des ${nBlocs} blocs. Épreuves : ${epreuves}.`,
+        12: `Suivi assiduité par bloc — absence trop importante peut invalider un bloc de ${rncp.code}. ${rncp.conditionsValidation || ''}`,
+        13: `Affichage RGPD et légal adapté au contexte "${domaine}". Registre des traitements à tenir.`,
+        14: `Sous-traitants doivent maîtriser les blocs de ${rncp.code} : ${blocsLabel}. Vérifier leur qualification.`,
+        15: `Livret de suivi en entreprise structuré par bloc : ${blocsLabel}. Grille d'évaluation tuteur à formaliser.`,
+        16: `Jury : ${jury}. Épreuves : ${epreuves}. Conditions : ${rncp.conditionsValidation || 'selon RC'}.`,
+        17: `Équipements requis pour ${rncp.code} (${domaine}) : ${equip || 'à définir'}. EPI : ${secu || 'à définir'}.`,
+        18: `Coordination entre formateurs couvrant les ${nBlocs} blocs de ${rncp.code} : ${blocsLabel}.`,
+        19: `${rncp.ressourcesPedagogiques || `Documentation couvrant les ${nBlocs} blocs de ${rncp.code}.`}`,
+        20: `Outils numériques pour l'enseignement de "${domaine}" : diagnostic, documentation technique, gestion de formation.`,
+        21: `Formateurs qualifiés en "${domaine}" (Niv. ${rncp.niveau} recommandé). Compétences par bloc : ${blocsLabel}.`,
+        22: `PDC centré sur les évolutions de "${domaine}" et des blocs : ${blocsLabel}.`,
+        23: `Veille sur ${rncp.code} (France Compétences), le certificateur "${rncp.certificateur}" et les réglementations secteur "${rncp.nsf}".`,
+        24: `Veille sur les évolutions des compétences de ${rncp.code} (${blocsLabel}) et du domaine "${domaine}".`,
+        25: `Innovations pédagogiques pour "${domaine}" : simulateurs, e-learning, réalité augmentée appliqués aux ${nBlocs} blocs.`,
+        26: `Accessibilité PSH adaptée au domaine "${domaine}" — ergonomie des postes, équipements adaptés, partenaires spécialisés.`,
+        27: `Parties prenantes de ${rncp.code} : stagiaires, entreprises du secteur "${rncp.nsf}", financeurs, membres du jury.`,
+        28: `Mesurer la satisfaction sur chacun des ${nBlocs} blocs de ${rncp.code} et la qualité des conditions en "${domaine}".`,
+        29: `PAQ axé sur l'amélioration des résultats à la certification ${rncp.code} et la qualité pédagogique en "${domaine}".`,
+        30: `Questionnaires adaptés à ${rncp.code} : satisfaction par bloc et qualité des conditions en "${domaine}".`,
+        31: `Procédure de réclamation visible et accessible dans l'environnement de formation "${domaine}".`,
+        32: `Indicateurs d'amélioration liés aux ${nBlocs} blocs de ${rncp.code} et à l'évolution de "${domaine}".`
+    };
+    return G[ind.id] || ind.rncpSpecific;
+}
+
+// --- Génération de documents depuis rncpConfig + analyse IA ---
+
+function getFilledDocContent(key) {
+    const rncp = appState.rncpConfig;
+    const analysis = _latestAnalysis?.result;
+    const r = rncp || analysis?.rncp_config;
+    if (!r) {
+        return `[⚙️ Configurez votre RNCP dans l'onglet "Mon RNCP" avant de générer ce document]\n\nOu importez et analysez votre REAC / REV pour une génération automatique.`;
+    }
+    switch (key) {
+        case 'programme':               return generateDocProgramme(r, analysis);
+        case 'grille_ecf':              return generateDocGrilleEcf(r);
+        case 'questionnaire_satisfaction': return generateDocQuestionnaire(r);
+        case 'plan_action_qualite':     return generateDocPAQ(r, analysis);
+        case 'convention_stage':        return generateDocConvention(r);
+        case 'reglement':               return generateDocReglement(r);
+        default: return `[Document "${key}" non reconnu]`;
+    }
+}
+
+function generateDocProgramme(r, analysis) {
+    const blocs = (r.blocs || []).map(b => {
+        const comps = (b.competences || []).map(c => `  • ${c}`).join('\n');
+        return `  ${b.num} — ${b.titre}\n${comps || '    • [Compétences à renseigner]'}`;
+    }).join('\n\n');
+    const prereqs = (r.prerequis || []).map(p => `  • ${p}`).join('\n');
+    const epreuves = (r.epreuves || []).map(e => `  • ${e}`).join('\n');
+    const equip = (r.equipements || []).map(e => `  • ${e}`).join('\n');
+    const secu = (r.securite || []).map(s => `  • ${s}`).join('\n');
+    const src = analysis ? '⚙ Généré depuis analyse REAC/REV + config RNCP' : '⚙ Généré depuis configuration RNCP';
+
+    return `PROGRAMME DE FORMATION
+═══════════════════════════════════════════════════════════
+[NOM DE L'OF]  |  N° DA : [N° DA]  |  SIRET : [SIRET]
+${src}
+
+─── INTITULÉ ───────────────────────────────────────────────
+Titre Professionnel : ${r.titre || '[Titre]'}
+Code RNCP : ${r.code || '[Code]'}  |  Niveau EQF : ${r.niveau || '[N]'}
+Domaine / NSF : ${r.nsf || r.domaine || '[NSF]'}
+Certificateur : ${r.certificateur || '[Certificateur]'}
+
+─── PUBLIC VISÉ & PRÉREQUIS ────────────────────────────────
+Public : ${r.publicVise || '[Public visé à préciser]'}
+Prérequis :
+${prereqs || '  • [Prérequis à renseigner dans ⚙️ Mon RNCP]'}
+
+─── DURÉE ET MODALITÉS ─────────────────────────────────────
+Durée totale : ${r.dureeTotal || '[XXX]'} heures
+  Dont centre de formation : ${r.dureeCentre || '[XXX]'} heures
+  Dont entreprise (AFEST / stage) : ${r.dureeEntreprise || '[XXX]'} heures
+Rythme : [Temps plein / Alternance — préciser]
+Effectif maximum : [XX] stagiaires par session
+Modalité : [Présentiel / Distanciel / Hybride — préciser]
+
+─── BLOCS DE COMPÉTENCES (${(r.blocs || []).length} bloc${(r.blocs || []).length > 1 ? 's' : ''}) ────────────────────────────────
+${blocs || '  [Configurer les blocs dans ⚙️ Mon RNCP]'}
+
+─── MÉTHODES PÉDAGOGIQUES ──────────────────────────────────
+  • Apports théoriques (cours, supports numériques)
+  • Travaux pratiques sur plateau technique
+  • Mise en situation professionnelle réelle (AFEST)
+  • Ressources documentaires : ${r.ressourcesPedagogiques || '[à préciser]'}
+
+─── MOYENS TECHNIQUES & ÉQUIPEMENTS ────────────────────────
+${equip || '  • [Équipements à renseigner dans ⚙️ Mon RNCP]'}
+
+EPI obligatoires en séances pratiques :
+${secu || '  • [EPI à renseigner dans ⚙️ Mon RNCP]'}
+
+─── ÉVALUATION ET CERTIFICATION ────────────────────────────
+Épreuves :
+${epreuves || '  • [Épreuves à renseigner dans ⚙️ Mon RNCP]'}
+Jury : ${r.jury || '[Composition du jury à préciser]'}
+Conditions de validation : ${r.conditionsValidation || '[À compléter]'}
+
+─── TARIF ET FINANCEMENT ───────────────────────────────────
+Tarif : [XXX €] HT / personne
+Financements acceptés : CPF | OPCO | France Travail | Région
+
+─── ACCESSIBILITÉ PSH ──────────────────────────────────────
+Référent handicap : [NOM PRÉNOM] — [email] — [Tél]
+Locaux : [accessibles / partiellement accessibles — préciser]
+Délai d'accès : minimum [XX] jours avant le début de session
+
+─── CONTACT ────────────────────────────────────────────────
+[NOM DE L'OF] | [Adresse] | [Tél] | [email] | [site web]
+Document v1.0 — Créé le [DATE] — Révisé le [DATE]`;
+}
+
+function generateDocGrilleEcf(r) {
+    const blocs = r.blocs || [];
+    const blocsEcf = blocs.map(b => {
+        const rows = (b.competences || []).map(c => {
+            const label = (c.length > 52 ? c.substring(0, 52) + '…' : c).padEnd(54);
+            return `${label}  ___   _____________`;
+        }).join('\n');
+        return `─── ${b.num} — ${b.titre.toUpperCase()} ───
+Compétence évaluée                                     Niveau  Observations
+────────────────────────────────────────────────────── ──────  ─────────────
+${rows || '  [Compétences à renseigner dans ⚙️ Mon RNCP]          ___   _____________'}`;
+    }).join('\n\n');
+
+    return `GRILLE D'ÉVALUATION EN COURS DE FORMATION (ECF)
+═══════════════════════════════════════════════════════════
+Titre : ${r.titre || '[Titre]'}  |  Code : ${r.code || '[Code]'}  |  Niv. ${r.niveau || '[N]'}
+
+Stagiaire : ________________________________  Date : ____________
+Formateur : ________________________________  Session : __________
+Bloc(s) évalué(s) : ${blocs.length ? blocs.map(b => `☐ ${b.num}`).join('  ') : '☐ BC1  ☐ BC2  ☐ BC3'}
+
+─── LÉGENDE ─────────────────────────────────────────────────
+  ✗ Non maîtrisé  △ En cours d'acquisition  ○ Acquis avec aide  ● Maîtrisé
+
+─── ÉVALUATION PAR BLOC ─────────────────────────────────────
+${blocsEcf || '[Configurer les blocs de compétences dans ⚙️ Mon RNCP]'}
+
+─── BILAN ────────────────────────────────────────────────────
+Points forts identifiés :
+_____________________________________________________________
+
+Points à consolider :
+_____________________________________________________________
+
+Décision :
+  ☐ Compétences acquises — candidat autorisé à la certification
+  ☐ Compétences en cours — poursuivre sur : ___________________
+  ☐ Évaluation à reprogrammer le : __________________________
+
+Signature Formateur : ________________  Date : ______________
+Signature Stagiaire : ________________  Date : ______________`;
+}
+
+function generateDocQuestionnaire(r) {
+    return `QUESTIONNAIRE DE SATISFACTION — STAGIAIRE
+═══════════════════════════════════════════════════════════
+[NOM DE L'OF] — ${r.titre || '[Titre]'} — ${r.code || '[Code RNCP]'}
+Ce questionnaire est anonyme. Vos réponses nous aident à améliorer nos formations.
+Période de formation : du _________ au _________
+
+─── 1. ACCUEIL ET ORGANISATION ──────────────────────────────
+Notez de 1 (Très insatisfait) à 5 (Très satisfait)
+
+L'accueil lors de votre arrivée                     ☐1 ☐2 ☐3 ☐4 ☐5
+Les informations reçues avant la formation           ☐1 ☐2 ☐3 ☐4 ☐5
+La clarté du programme et des objectifs             ☐1 ☐2 ☐3 ☐4 ☐5
+Les horaires et la durée de la formation            ☐1 ☐2 ☐3 ☐4 ☐5
+
+─── 2. CONTENU ET PÉDAGOGIE ─────────────────────────────────
+La qualité des apports théoriques                   ☐1 ☐2 ☐3 ☐4 ☐5
+La qualité des travaux pratiques                    ☐1 ☐2 ☐3 ☐4 ☐5
+L'adéquation du contenu avec vos attentes           ☐1 ☐2 ☐3 ☐4 ☐5
+La progression pédagogique (du simple au complexe)  ☐1 ☐2 ☐3 ☐4 ☐5
+Les supports de cours fournis                       ☐1 ☐2 ☐3 ☐4 ☐5
+
+─── 3. FORMATEUR(S) ─────────────────────────────────────────
+La compétence technique du formateur                ☐1 ☐2 ☐3 ☐4 ☐5
+La pédagogie et la clarté des explications         ☐1 ☐2 ☐3 ☐4 ☐5
+La disponibilité et l'écoute du formateur          ☐1 ☐2 ☐3 ☐4 ☐5
+L'ambiance de la formation                          ☐1 ☐2 ☐3 ☐4 ☐5
+
+─── 4. MOYENS ET LOCAUX ─────────────────────────────────────
+La qualité des locaux et des équipements            ☐1 ☐2 ☐3 ☐4 ☐5
+Le matériel pédagogique mis à disposition           ☐1 ☐2 ☐3 ☐4 ☐5
+Les conditions de travail (sécurité, confort)       ☐1 ☐2 ☐3 ☐4 ☐5
+L'accès aux ressources documentaires                ☐1 ☐2 ☐3 ☐4 ☐5
+
+─── 5. RÉSULTATS ET SATISFACTION GLOBALE ────────────────────
+Les objectifs de la formation étaient clairs        ☐1 ☐2 ☐3 ☐4 ☐5
+Vos objectifs personnels sont-ils atteints ?        ☐1 ☐2 ☐3 ☐4 ☐5
+Recommanderiez-vous cette formation ?               ☐1 ☐2 ☐3 ☐4 ☐5
+Satisfaction globale de la formation                ☐1 ☐2 ☐3 ☐4 ☐5
+
+─── COMMENTAIRES LIBRES ─────────────────────────────────────
+Ce que vous avez le plus apprécié :
+___________________________________________________________
+
+Ce qui pourrait être amélioré :
+___________________________________________________________
+
+Merci pour votre participation.           Date : ___________`;
+}
+
+function generateDocPAQ(r, analysis) {
+    const synth = analysis?.synthese;
+    const vigilances = synth?.points_vigilance || [];
+    const priorites = synth?.priorites_immediates || [];
+    const pointsForts = synth?.points_forts || [];
+
+    const rows = [];
+    for (let i = 0; i < 5; i++) {
+        const constat = (vigilances[i] || '[décrire le constat]').substring(0, 30).padEnd(30);
+        const action  = (priorites[i]  || '[décrire l\'action]').substring(0, 28).padEnd(28);
+        rows.push(`${String(i+1).padStart(2,'0')} | ${constat} | ${action} | [NP] | [MM/AA] | À faire`);
+    }
+
+    const src = analysis ? '⚙ Pré-rempli depuis analyse REAC/REV — vérifiez et adaptez chaque ligne.' : '⚙ Généré depuis config RNCP — complétez après chaque bilan.';
+
+    return `PLAN D'ACTION QUALITÉ (PAQ)
+═══════════════════════════════════════════════════════════
+[NOM DE L'OF] — ${r.code || '[Code RNCP]'} ${r.titre ? '— ' + r.titre : ''}
+Année : [AAAA]  |  Responsable qualité : [NOM PRÉNOM]
+${src}
+
+─── SYNTHÈSE ISSUE DE L'ANALYSE ─────────────────────────────
+Points forts du titre :
+${pointsForts.length ? pointsForts.map(p => `  • ${p}`).join('\n') : '  • [Points forts à renseigner]'}
+
+Points de vigilance prioritaires :
+${vigilances.length ? vigilances.map(p => `  • ${p}`).join('\n') : '  • [Points de vigilance à renseigner]'}
+
+─── DÉCLENCHEURS ────────────────────────────────────────────
+  ☐ Résultats enquêtes de satisfaction
+  ☐ Réclamations et non-conformités traitées
+  ☐ Bilan de session / audit interne
+  ☐ Veille réglementaire (mise à jour RNCP)
+  ☐ Revue de direction annuelle
+
+─── TABLEAU DES ACTIONS ─────────────────────────────────────
+N° | Constat / Point de vigilance    | Action corrective / Priorité  | Resp | Délai  | Statut
+───┼──────────────────────────────────┼───────────────────────────────┼──────┼────────┼────────
+${rows.join('\n')}
+(ajouter des lignes selon besoin)
+
+─── INDICATEURS DE SUIVI ────────────────────────────────────
+Taux de satisfaction moyen (objectif > [X]%) : _____%
+Taux de réussite à la certification (objectif > [X]%) : _____%
+Taux d'abandon (objectif < [X]%) : _____%
+Réclamations traitées dans les délais : ___/___
+Actions clôturées dans les délais : ___/___
+
+─── REVUE ET VALIDATION ─────────────────────────────────────
+Revue intermédiaire le : ____________
+  Décisions : _______________________________________________
+
+Revue finale / clôture le : ____________
+  Bilan : ___________________________________________________
+
+Approuvé par : ____________________  Date : _______________`;
+}
+
+function generateDocConvention(r) {
+    const blocs = r.blocs || [];
+    const blocsCheck = blocs.length
+        ? blocs.map(b => `  ☐ ${b.num} — ${b.titre}`).join('\n')
+        : '  ☐ BC1  ☐ BC2  ☐ BC3';
+
+    return `CONVENTION DE FORMATION EN ALTERNANCE / STAGE
+═══════════════════════════════════════════════════════════
+
+L'organisme de formation :
+  Dénomination : [NOM DE L'OF]  |  N° DA : [N° DA]  |  SIRET : [SIRET]
+  Représenté par : [NOM PRÉNOM], en qualité de [FONCTION]
+
+L'entreprise d'accueil :
+  Dénomination : [NOM DE L'ENTREPRISE]  |  SIRET : [SIRET]
+  Représentée par : [NOM PRÉNOM], en qualité de [FONCTION]
+  Tuteur désigné : [NOM PRÉNOM]  |  Tél : [TEL]
+
+Le/La stagiaire :
+  Nom : [NOM]  |  Prénom : [PRÉNOM]
+  Date de naissance : [DATE]  |  Adresse : [ADRESSE]
+
+─── ARTICLE 1 — OBJET ───────────────────────────────────────
+La présente convention encadre la période de formation en entreprise
+dans le cadre de la préparation au titre :
+${r.code || '[Code RNCP]'} — ${r.titre || '[Titre professionnel]'}
+(Niveau EQF ${r.niveau || '[N]'} — Certificateur : ${r.certificateur || '[Certificateur]'})
+
+Bloc(s) de compétences à valider lors de cette période :
+${blocsCheck}
+
+─── ARTICLE 2 — DURÉE ───────────────────────────────────────
+Période : Du _______________ Au _______________
+Durée totale : ${r.dureeEntreprise ? r.dureeEntreprise + ' heures' : '[XXX] heures'} sur ___ semaines
+Horaires : du [Jour] au [Jour] de [heure] à [heure]
+
+─── ARTICLE 3 — MISSIONS CONFIÉES ───────────────────────────
+  1. [Décrire la mission 1 en lien avec les blocs visés]
+  2. [Décrire la mission 2]
+  3. [Décrire la mission 3]
+
+─── ARTICLE 4 — ENCADREMENT ET SUIVI ────────────────────────
+Tuteur entreprise : [NOM]  |  Disponible : [créneaux]
+Formateur référent (Centre) : [NOM]  |  Tél : [TEL]
+Visite(s) de suivi prévue(s) : ___________________
+
+─── ARTICLE 5 — OBLIGATIONS DES PARTIES ─────────────────────
+L'Entreprise s'engage à :
+  ✓ Accueillir le Stagiaire et lui confier des tâches liées aux blocs visés
+  ✓ Respecter les règles d'hygiène et de sécurité
+  ✓ Remplir le livret de suivi et l'évaluation finale
+
+Le Centre s'engage à :
+  ✓ Préparer le Stagiaire avant son arrivée
+  ✓ Effectuer au moins une visite de suivi
+  ✓ Être disponible pour l'Entreprise et le Tuteur
+
+Le Stagiaire s'engage à :
+  ✓ Respecter le règlement intérieur de l'Entreprise
+  ✓ Remplir son livret de suivi hebdomadairement
+  ✓ Signaler toute difficulté à son formateur référent
+
+─── ARTICLE 6 — GRATIFICATION ───────────────────────────────
+  ☐ Stage non rémunéré (durée < 2 mois)
+  ☐ Gratification mensuelle de [MONTANT] €
+
+─── SIGNATURES ──────────────────────────────────────────────
+Fait à ____________, le ______________
+
+Pour le Centre :              Pour l'Entreprise :
+[NOM PRÉNOM]                  [NOM PRÉNOM]
+[FONCTION]                    [FONCTION]
+Signature :                   Signature :
+
+Le/La Stagiaire : [NOM PRÉNOM]
+Signature :`;
+}
+
+function generateDocReglement(r) {
+    const secu = (r.securite || []).map(s => `  ✓ ${s}`).join('\n');
+
+    return `RÈGLEMENT INTÉRIEUR
+═══════════════════════════════════════════════════════════
+[NOM DE L'OF]  |  [Adresse]  |  [Tél]  |  N° DA : [N° DA]
+Formation : ${r.titre || '[Titre professionnel]'} — ${r.code || '[Code RNCP]'}
+
+─── ARTICLE 1 — OBJET ET CHAMP D'APPLICATION ────────────────
+Le présent règlement s'applique à toute personne participant
+à une action de formation organisée par [NOM DE L'OF].
+Il entre en vigueur dès la signature du contrat ou convention.
+
+─── ARTICLE 2 — HYGIÈNE ET SÉCURITÉ ─────────────────────────
+Il est formellement interdit dans les locaux du centre de :
+  • Fumer ou vapoter (zone non-fumeur complète)
+  • Consommer de l'alcool ou substances illicites
+  • Utiliser un téléphone portable pendant les travaux pratiques
+  • Pénétrer dans les zones techniques sans EPI adaptés
+
+EPI obligatoires lors des séances pratiques :
+${secu || '  ✓ [EPI à renseigner dans ⚙️ Mon RNCP — onglet Moyens & Sécurité]'}
+
+Tout accident ou incident doit être déclaré immédiatement
+au formateur ou au responsable de formation.
+
+─── ARTICLE 3 — ASSIDUITÉ ET PONCTUALITÉ ────────────────────
+  • La présence est obligatoire pour la totalité des heures.
+  • Toute absence doit être signalée AVANT la séance :
+    [Tél] / [email du responsable pédagogique]
+  • Les absences non justifiées peuvent entraîner une retenue
+    sur la prise en charge financière ou l'exclusion de la
+    certification si le seuil réglementaire est dépassé.
+  • Les émargements sont signés matin et après-midi.
+
+─── ARTICLE 4 — TENUE ET COMPORTEMENT ───────────────────────
+  • Tenue propre et adaptée à l'activité de formation exigée
+  • Respect mutuel des formateurs, du personnel et des stagiaires
+  • Tout comportement irrespectueux peut entraîner l'exclusion
+  • Les équipements pédagogiques doivent être manipulés avec soin
+
+─── ARTICLE 5 — MATÉRIEL ET LOCAUX ──────────────────────────
+  • Le matériel pédagogique est réservé exclusivement à la formation
+  • Toute dégradation volontaire sera facturée au stagiaire
+  • Les locaux doivent être laissés propres après utilisation
+
+─── ARTICLE 6 — SANCTIONS DISCIPLINAIRES ────────────────────
+  1er échelon : Avertissement oral (consigné)
+  2e  échelon : Avertissement écrit
+  3e  échelon : Mise à pied temporaire
+  4e  échelon : Exclusion définitive
+La procédure disciplinaire respecte les droits du stagiaire.
+
+─── ARTICLE 7 — RÉCLAMATIONS ET LITIGES ─────────────────────
+Toute réclamation doit être adressée par écrit à :
+  [Nom du responsable] — [email] — [Adresse]
+Délai de traitement : 10 jours ouvrés maximum.
+
+─── ARTICLE 8 — PROTECTION DES DONNÉES (RGPD) ───────────────
+Les données personnelles sont utilisées uniquement dans le cadre
+de la gestion de votre formation et ne sont pas transmises à des tiers.
+Droit d'accès et de rectification : [email DPO / responsable]
+
+─── SIGNATURES ──────────────────────────────────────────────
+Je soussigné(e) ______________________________ , stagiaire,
+reconnais avoir pris connaissance du présent règlement
+et m'engage à le respecter.
+
+Date : ________________   Signature : ________________
+
+Pour l'organisme de formation :
+Nom : ________________   Fonction : ________________
+Date : ________________   Signature : ________________`;
+}
+
+// --- Rendu de la vue RNCP ---
+
+function renderRncpView() {
+    const container = document.getElementById('view-rncp');
+    const isConfigured = !!appState.rncpConfig;
+    const d = _rncpDraft || {};
+
+    const tabs = ['1. Identification', '2. Blocs de compétences', '3. Accès & Durée', '4. Certification', '5. Moyens & Sécurité', ...(_backendMode ? ['📥 REAC / REV IA'] : [])];
+
+    container.innerHTML = `
+    <!-- Header -->
+    <div class="bg-white p-5 rounded-lg shadow border-l-4 border-audit-accent">
+        <div class="flex flex-wrap justify-between items-start gap-3">
+            <div>
+                <span class="text-xs font-bold text-audit-accent uppercase tracking-wider">Personnalisation</span>
+                <h2 class="text-xl font-bold text-audit-primary mt-0.5">Configuration du référentiel RNCP</h2>
+                <p class="text-gray-600 text-sm mt-1">Renseignez votre titre professionnel pour adapter les conseils Qualiopi par indicateur et pré-remplir les modèles de documents.</p>
+            </div>
+            ${isConfigured
+                ? `<span class="bg-green-100 text-green-700 text-sm font-bold px-3 py-1.5 rounded-full">✓ ${appState.rncpConfig.code} configuré</span>`
+                : `<span class="bg-amber-50 text-amber-700 text-xs font-semibold px-3 py-1 rounded-full border border-amber-200">⚠ Non configuré — conseils génériques actifs</span>`}
+        </div>
+    </div>
+
+    <!-- Toolbar -->
+    <div class="flex flex-wrap gap-2">
+        <button onclick="openRncpJsonModal()" class="text-sm bg-slate-100 hover:bg-slate-200 text-slate-700 px-4 py-2 rounded font-medium">📥 Importer JSON</button>
+        ${isConfigured ? `<button onclick="exportRncpJson()" class="text-sm bg-slate-100 hover:bg-slate-200 text-slate-700 px-4 py-2 rounded font-medium">📤 Exporter JSON</button>` : ''}
+        ${_backendMode ? `<button onclick="setRncpTab(6)" class="text-sm bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded font-bold flex items-center gap-1.5">🤖 Analyser REAC / REV${Object.keys(_uploadedDocs).length ? ' <span class="bg-white text-blue-600 text-xs px-1.5 py-0.5 rounded font-bold">' + Object.keys(_uploadedDocs).length + '</span>' : ''}</button>` : ''}
+    </div>
+
+    <!-- Tabs -->
+    <div class="bg-white rounded-lg shadow border border-gray-200 overflow-hidden">
+        <div class="flex border-b overflow-x-auto">
+            ${tabs.map((label, i) => `
+            <button onclick="setRncpTab(${i+1})" class="text-sm px-4 py-3 whitespace-nowrap font-medium transition flex-shrink-0 ${_rncpActiveTab === i+1 ? 'border-b-2 border-audit-accent text-audit-accent bg-amber-50' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'}">
+                ${label}
+            </button>`).join('')}
+        </div>
+
+        <!-- TAB 1: Identification -->
+        <div class="${_rncpActiveTab === 1 ? '' : 'hidden'} p-6">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                ${rF('rncp-code', 'Code RNCP *', 'text', 'Ex: RNCP12345', d.code || '')}
+                ${rF('rncp-titre', 'Intitulé du titre *', 'text', 'Ex: Technicien de maintenance industrielle', d.titre || '')}
+                <div>
+                    <label class="block text-xs font-semibold text-gray-500 mb-1">Niveau EQF *</label>
+                    <select id="rncp-niveau" class="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-audit-accent">
+                        ${[1,2,3,4,5,6,7,8].map(n => `<option value="${n}" ${d.niveau == n ? 'selected':''}>${n} — ${['Opérateur','Employé','Technicien (CAP)','Agent de maîtrise (BP/Bac)','Technicien supérieur (BTS)','Licence','Master','Doctorat'][n-1]}</option>`).join('')}
+                    </select>
+                </div>
+                ${rF('rncp-nsf', 'Code & Libellé NSF', 'text', 'Ex: 255s — Électricité, électronique', d.nsf || '')}
+                ${rF('rncp-certificateur', 'Certificateur', 'text', "Ex: Ministère du Travail", d.certificateur || '')}
+                ${rF('rncp-domaine', 'Domaine technique (libre)', 'text', 'Ex: Mécanique auto, Électrotechnique...', d.domaine || '')}
+            </div>
+        </div>
+
+        <!-- TAB 2: Blocs de compétences -->
+        <div class="${_rncpActiveTab === 2 ? '' : 'hidden'} p-6 space-y-4">
+            <div class="flex justify-between items-center">
+                <p class="text-sm text-gray-500">Saisissez les blocs tels qu'ils figurent dans la fiche France Compétences. Les compétences clés alimenteront les conseils par indicateur.</p>
+            </div>
+            <div id="rncp-blocs-container" class="space-y-4">
+                ${(d.blocs || []).map((b, i) => renderBlocCard(b, i)).join('')}
+            </div>
+            <button onclick="addBloc()" class="text-sm bg-audit-primary text-white px-4 py-2 rounded hover:bg-slate-700 font-medium">+ Ajouter un bloc</button>
+        </div>
+
+        <!-- TAB 3: Accès & Durée -->
+        <div class="${_rncpActiveTab === 3 ? '' : 'hidden'} p-6 space-y-5">
+            ${rF('rncp-public-vise', 'Public visé', 'text', "Ex: Tout public, demandeurs d'emploi, salariés", d.publicVise || '')}
+            <div>
+                <label class="block text-xs font-semibold text-gray-500 mb-2">Prérequis d'accès</label>
+                <div id="rncp-prerequis-container" class="space-y-2">
+                    ${(d.prerequis || []).map((p, i) => renderListCard('prerequis', p, i)).join('')}
+                </div>
+                <button onclick="addListItem('prerequis')" class="mt-2 text-xs text-audit-primary hover:underline font-medium">+ Ajouter un prérequis</button>
+            </div>
+            <div class="grid grid-cols-3 gap-4">
+                ${rF('rncp-duree-total', 'Durée totale (h)', 'number', '0', d.dureeTotal || '')}
+                ${rF('rncp-duree-centre', 'Dont centre (h)', 'number', '0', d.dureeCentre || '')}
+                ${rF('rncp-duree-entreprise', 'Dont entreprise (h)', 'number', '0', d.dureeEntreprise || '')}
+            </div>
+        </div>
+
+        <!-- TAB 4: Certification -->
+        <div class="${_rncpActiveTab === 4 ? '' : 'hidden'} p-6 space-y-5">
+            <div>
+                <label class="block text-xs font-semibold text-gray-500 mb-1">Composition du jury *</label>
+                <textarea id="rncp-jury" rows="3" placeholder="Ex: Professionnels extérieurs à l'organisme, titulaires d'un titre ou diplôme de niveau ≥..." class="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-audit-accent resize-none">${d.jury || ''}</textarea>
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-gray-500 mb-2">Épreuves de certification</label>
+                <div id="rncp-epreuves-container" class="space-y-2">
+                    ${(d.epreuves || []).map((e, i) => renderListCard('epreuves', e, i)).join('')}
+                </div>
+                <button onclick="addListItem('epreuves')" class="mt-2 text-xs text-audit-primary hover:underline font-medium">+ Ajouter une épreuve</button>
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-gray-500 mb-1">Conditions de validation</label>
+                <textarea id="rncp-conditions" rows="2" placeholder="Ex: Validation partielle par bloc possible. Validation totale = tous les blocs validés." class="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-audit-accent resize-none">${d.conditionsValidation || ''}</textarea>
+            </div>
+        </div>
+
+        <!-- TAB 5: Moyens & Sécurité -->
+        <div class="${_rncpActiveTab === 5 ? '' : 'hidden'} p-6 space-y-5">
+            <div>
+                <label class="block text-xs font-semibold text-gray-500 mb-2">Équipements spécifiques requis (Ind. 17)</label>
+                <div id="rncp-equipements-container" class="space-y-2">
+                    ${(d.equipements || []).map((e, i) => renderListCard('equipements', e, i)).join('')}
+                </div>
+                <button onclick="addListItem('equipements')" class="mt-2 text-xs text-audit-primary hover:underline font-medium">+ Ajouter un équipement</button>
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-gray-500 mb-2">EPI & Règles de sécurité (Ind. 9, 17)</label>
+                <div id="rncp-securite-container" class="space-y-2">
+                    ${(d.securite || []).map((s, i) => renderListCard('securite', s, i)).join('')}
+                </div>
+                <button onclick="addListItem('securite')" class="mt-2 text-xs text-audit-primary hover:underline font-medium">+ Ajouter un EPI / règle</button>
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-gray-500 mb-1">Ressources pédagogiques spécifiques (Ind. 19)</label>
+                <input id="rncp-ressources" type="text" value="${(d.ressourcesPedagogiques || '').replace(/"/g,'&quot;')}" placeholder="Ex: Manuels constructeurs, logiciels métier, bases de données..." class="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-audit-accent">
+            </div>
+        </div>
+
+        ${_backendMode ? `
+        <!-- TAB 6: REAC / REV IA -->
+        <div class="${_rncpActiveTab === 6 ? '' : 'hidden'} p-6 space-y-5">
+            ${renderReacRevTab()}
+        </div>` : ''}
+    </div>
+
+    <!-- Save -->
+    <div class="flex flex-wrap gap-3 items-center">
+        <button onclick="saveRncp()" class="bg-audit-accent hover:bg-amber-600 text-white font-bold px-8 py-2.5 rounded text-sm">✓ Enregistrer et Appliquer</button>
+        <span class="text-xs text-gray-400">Tous les indicateurs et modèles seront mis à jour avec les données de ce RNCP.</span>
+    </div>
+
+    ${isConfigured ? `
+    <!-- Preview: Documents générés -->
+    <div class="bg-white p-5 rounded-lg shadow border border-gray-200">
+        <h3 class="text-sm font-bold text-audit-primary mb-3">📄 Documents pré-remplis disponibles pour <span class="text-audit-accent">${appState.rncpConfig.code}</span></h3>
+        <div class="flex flex-wrap gap-2">
+            ${Object.entries(DOC_TEMPLATES).map(([key, tpl]) =>
+                `<button onclick="openDocModal('${key}')" class="inline-flex items-center gap-1.5 text-sm bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 px-3 py-2 rounded transition">
+                    📄 ${tpl.name}
+                </button>`
+            ).join('')}
+        </div>
+    </div>` : ''}
+    `;
+}
+
+// --- Helpers de rendu du formulaire ---
+
+function rF(id, label, type, placeholder, value) {
+    return `<div>
+        <label class="block text-xs font-semibold text-gray-500 mb-1">${label}</label>
+        <input id="${id}" type="${type}" value="${String(value).replace(/"/g,'&quot;')}" placeholder="${placeholder}"
+            class="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-audit-accent">
+    </div>`;
+}
+
+function renderBlocCard(bloc, idx) {
+    const comps = (bloc.competences || []).map((c, ci) => `
+        <div class="flex gap-1 items-center">
+            <span class="text-gray-300 text-xs select-none">▸</span>
+            <input type="text" value="${(c||'').replace(/"/g,'&quot;')}" placeholder="Compétence..."
+                data-rncp-bloc="${idx}" data-rncp-comp="${ci}"
+                class="flex-1 border border-gray-200 rounded px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-audit-accent">
+            <button onclick="removeCompetence(${idx},${ci})" class="text-gray-300 hover:text-red-400 font-bold text-sm leading-none">×</button>
+        </div>`).join('');
+    return `<div class="border border-gray-200 rounded-lg p-4 space-y-3" id="bloc-card-${idx}">
+        <div class="flex gap-2 items-center">
+            <input type="text" value="${(bloc.num||'').replace(/"/g,'&quot;')}" placeholder="BC01"
+                data-rncp-bloc="${idx}" data-rncp-bloc-num="1"
+                class="w-16 border border-gray-300 rounded px-2 py-1.5 text-sm font-bold text-center focus:outline-none focus:ring-2 focus:ring-audit-accent">
+            <input type="text" value="${(bloc.titre||'').replace(/"/g,'&quot;')}" placeholder="Titre du bloc de compétences"
+                data-rncp-bloc="${idx}" data-rncp-bloc-titre="1"
+                class="flex-1 border border-gray-300 rounded px-3 py-1.5 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-audit-accent">
+            <button onclick="removeBloc(${idx})" class="text-red-400 hover:text-red-600 text-xl font-bold leading-none px-1">×</button>
+        </div>
+        <div class="space-y-1.5 ml-2">
+            <div class="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-1">Compétences clés du bloc</div>
+            ${comps}
+            <button onclick="addCompetence(${idx})" class="text-xs text-audit-primary hover:underline mt-1 font-medium">+ Compétence</button>
+        </div>
+    </div>`;
+}
+
+function renderListCard(type, value, idx) {
+    return `<div class="flex gap-1 items-center">
+        <input type="text" value="${(value||'').replace(/"/g,'&quot;')}" placeholder="..."
+            data-rncp-list="${type}" data-rncp-list-idx="${idx}"
+            class="flex-1 border border-gray-200 rounded px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-audit-accent">
+        <button onclick="removeListItem('${type}',${idx})" class="text-gray-300 hover:text-red-400 font-bold px-1">×</button>
+    </div>`;
+}
+
+// --- Collecte du formulaire → _rncpDraft ---
+
+function collectRncpFromForm() {
+    if (!_rncpDraft) return;
+    const v = id => { const el = document.getElementById(id); return el ? el.value : null; };
+
+    ['rncp-code','rncp-titre','rncp-niveau','rncp-nsf','rncp-certificateur','rncp-domaine','rncp-public-vise'].forEach(id => {
+        const val = v(id);
+        const key = { 'rncp-code':'code','rncp-titre':'titre','rncp-niveau':'niveau','rncp-nsf':'nsf','rncp-certificateur':'certificateur','rncp-domaine':'domaine','rncp-public-vise':'publicVise' }[id];
+        if (val !== null) _rncpDraft[key] = val;
+    });
+    ['rncp-duree-total','rncp-duree-centre','rncp-duree-entreprise'].forEach(id => {
+        const val = v(id); const key = {'rncp-duree-total':'dureeTotal','rncp-duree-centre':'dureeCentre','rncp-duree-entreprise':'dureeEntreprise'}[id];
+        if (val !== null) _rncpDraft[key] = parseInt(val) || 0;
+    });
+    const jury = v('rncp-jury'); if (jury !== null) _rncpDraft.jury = jury;
+    const cond = v('rncp-conditions'); if (cond !== null) _rncpDraft.conditionsValidation = cond;
+    const res = v('rncp-ressources'); if (res !== null) _rncpDraft.ressourcesPedagogiques = res;
+
+    // Blocs: collect from data attributes
+    document.querySelectorAll('[data-rncp-bloc]').forEach(el => {
+        const bi = parseInt(el.dataset.rncpBloc);
+        if (!_rncpDraft.blocs[bi]) return;
+        if (el.dataset.rncpBlocNum) _rncpDraft.blocs[bi].num = el.value;
+        else if (el.dataset.rncpBlocTitre) _rncpDraft.blocs[bi].titre = el.value;
+        else if (el.dataset.rncpComp !== undefined) {
+            const ci = parseInt(el.dataset.rncpComp);
+            if (!_rncpDraft.blocs[bi].competences) _rncpDraft.blocs[bi].competences = [];
+            _rncpDraft.blocs[bi].competences[ci] = el.value;
+        }
+    });
+
+    // Dynamic lists: collect from data attributes
+    ['prerequis','epreuves','equipements','securite'].forEach(type => {
+        const items = document.querySelectorAll(`[data-rncp-list="${type}"]`);
+        if (items.length > 0) {
+            _rncpDraft[type] = Array.from(items).map(el => el.value);
+        }
+    });
+}
+
+// --- Actions RNCP ---
+
+window.setRncpTab = function(n) {
+    collectRncpFromForm();
+    _rncpActiveTab = n;
+    renderRncpView();
+};
+
+window.addBloc = function() {
+    collectRncpFromForm();
+    if (!_rncpDraft.blocs) _rncpDraft.blocs = [];
+    const n = (_rncpDraft.blocs.length + 1).toString().padStart(2, '0');
+    _rncpDraft.blocs.push({ num: `BC${n}`, titre: '', competences: [''] });
+    setRncpTab(2);
+};
+
+window.removeBloc = function(idx) {
+    collectRncpFromForm();
+    _rncpDraft.blocs.splice(idx, 1);
+    setRncpTab(2);
+};
+
+window.addCompetence = function(blocIdx) {
+    collectRncpFromForm();
+    if (!_rncpDraft.blocs[blocIdx].competences) _rncpDraft.blocs[blocIdx].competences = [];
+    _rncpDraft.blocs[blocIdx].competences.push('');
+    setRncpTab(2);
+};
+
+window.removeCompetence = function(blocIdx, compIdx) {
+    collectRncpFromForm();
+    _rncpDraft.blocs[blocIdx].competences.splice(compIdx, 1);
+    setRncpTab(2);
+};
+
+window.addListItem = function(type) {
+    collectRncpFromForm();
+    if (!_rncpDraft[type]) _rncpDraft[type] = [];
+    _rncpDraft[type].push('');
+    const tabMap = { prerequis: 3, epreuves: 4, equipements: 5, securite: 5 };
+    setRncpTab(tabMap[type] || _rncpActiveTab);
+};
+
+window.removeListItem = function(type, idx) {
+    collectRncpFromForm();
+    _rncpDraft[type].splice(idx, 1);
+    const tabMap = { prerequis: 3, epreuves: 4, equipements: 5, securite: 5 };
+    setRncpTab(tabMap[type] || _rncpActiveTab);
+};
+
+window.saveRncp = function() {
+    collectRncpFromForm();
+    if (!_rncpDraft.code || !_rncpDraft.titre) {
+        alert("Veuillez saisir au minimum le Code RNCP et l'Intitulé du titre (onglet 1).");
+        setRncpTab(1);
+        return;
+    }
+    appState.rncpConfig = JSON.parse(JSON.stringify(_rncpDraft));
+    _rncpInitialized = false; // force re-init next time
+    saveState();
+    updateRncpNavBadge();
+    if (appState.currentCriterionId !== null) {
+        const c = criteriaData.find(cr => cr.id === appState.currentCriterionId);
+        if (c) renderCriterionDetails(c);
+    }
+    renderRncpView();
+    const banner = document.createElement('div');
+    banner.className = 'fixed top-20 right-4 z-50 bg-green-600 text-white text-sm font-semibold px-4 py-3 rounded-lg shadow-lg';
+    banner.textContent = `✓ ${appState.rncpConfig.code} appliqué — indicateurs et documents mis à jour`;
+    document.body.appendChild(banner);
+    setTimeout(() => banner.remove(), 4000);
+};
+
+window.exportRncpJson = function() {
+    collectRncpFromForm();
+    const blob = new Blob([JSON.stringify(_rncpDraft || appState.rncpConfig, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `rncp-${((_rncpDraft || appState.rncpConfig || {}).code || 'export').replace(/[^a-z0-9]/gi, '_')}.json`;
+    a.click();
+};
+
+window.openRncpJsonModal = function() {
+    document.getElementById('rncp-json-input').value = '';
+    document.getElementById('rncp-json-error').classList.add('hidden');
+    document.getElementById('modal-rncp-json').classList.remove('hidden');
+};
+
+window.closeRncpJsonModal = function() {
+    document.getElementById('modal-rncp-json').classList.add('hidden');
+};
+
+window.importRncpJsonSubmit = function() {
+    const err = document.getElementById('rncp-json-error');
+    try {
+        const raw = document.getElementById('rncp-json-input').value.trim();
+        const parsed = JSON.parse(raw);
+        if (!parsed.code || !parsed.titre) throw new Error('Champs "code" et "titre" manquants dans le JSON.');
+        _rncpDraft = parsed;
+        _rncpActiveTab = 1;
+        _rncpInitialized = true;
+        closeRncpJsonModal();
+        renderRncpView();
+        err.classList.add('hidden');
+    } catch(e) {
+        err.textContent = `Erreur : ${e.message}`;
+        err.classList.remove('hidden');
+    }
+};
+
+
+function updateRncpNavBadge() {
+    const badge = document.getElementById('rncp-nav-badge');
+    if (badge) {
+        const rncp = appState.rncpConfig;
+        if (rncp) {
+            badge.textContent = rncp.code;
+            badge.className = 'text-xs px-2 py-0.5 rounded-full bg-green-100 text-green-700 font-semibold shrink-0';
+        } else {
+            badge.textContent = 'Non configuré';
+            badge.className = 'text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-400 shrink-0';
+        }
+    }
+    // Mise à jour header + sidebar
+    const rncp = appState.rncpConfig;
+    const headerLabel = document.getElementById('header-rncp-label');
+    if (headerLabel) {
+        headerLabel.textContent = rncp
+            ? `Conformité Qualiopi • ${rncp.code} — ${rncp.titre}`
+            : 'Conformité Qualiopi • Tout titre professionnel RNCP';
+    }
+    const sidebarId = document.getElementById('sidebar-rncp-identity');
+    if (sidebarId) {
+        if (rncp) {
+            sidebarId.innerHTML = `
+                <div><span class="block text-gray-400 text-xs">Code & Titre</span><div class="font-semibold text-audit-text">${rncp.code}<br>${rncp.titre}</div></div>
+                <div><span class="block text-gray-400 text-xs">Niveau</span><div class="font-semibold">Niveau ${rncp.niveau}</div></div>
+                ${rncp.nsf ? `<div><span class="block text-gray-400 text-xs">NSF</span><div class="text-gray-700">${rncp.nsf}</div></div>` : ''}
+                ${rncp.certificateur ? `<div><span class="block text-gray-400 text-xs">Certificateur</span><div class="text-gray-700">${rncp.certificateur}</div></div>` : ''}`;
+        } else {
+            sidebarId.innerHTML = `<div class="text-xs text-gray-400 italic">⚙️ Configurez votre RNCP<br>dans l'onglet « Mon RNCP »</div>`;
+        }
+    }
+    renderRncpDashboardBanner();
+}
+
+function renderRncpDashboardBanner() {
+    const banner = document.getElementById('rncp-dashboard-banner');
+    if (!banner) return;
+    const rncp = appState.rncpConfig;
+    if (rncp) {
+        banner.className = 'cursor-pointer rounded-lg p-4 flex items-center justify-between gap-4 transition hover:opacity-90 bg-green-700 shadow';
+        banner.innerHTML = `
+            <div class="flex items-center gap-3">
+                <span class="text-3xl">🎯</span>
+                <div>
+                    <div class="text-white font-bold text-base">${rncp.code} — ${rncp.titre}</div>
+                    <div class="text-green-200 text-sm">Niveau ${rncp.niveau} • ${rncp.certificateur} • ${(rncp.blocs||[]).length} blocs de compétences</div>
+                </div>
+            </div>
+            <div class="text-right shrink-0">
+                <div class="text-white text-xs bg-white/20 px-3 py-1.5 rounded font-semibold">⚙️ Modifier le RNCP</div>
+            </div>`;
+    } else {
+        banner.className = 'cursor-pointer rounded-lg p-4 flex items-center justify-between gap-4 transition hover:opacity-90 bg-amber-500 shadow';
+        banner.innerHTML = `
+            <div class="flex items-center gap-3">
+                <span class="text-3xl">⚙️</span>
+                <div>
+                    <div class="text-white font-bold text-base">Aucun RNCP configuré</div>
+                    <div class="text-amber-100 text-sm">Les conseils par indicateur sont génériques. Cliquez ici pour importer votre titre professionnel.</div>
+                </div>
+            </div>
+            <div class="shrink-0">
+                <div class="text-white text-xs bg-white/20 px-3 py-1.5 rounded font-semibold border border-white/40">⚙️ Configurer mon RNCP →</div>
+            </div>`;
+    }
+}
+
+// =============================================================
+// 12. BACKEND API — REAC / REV / CLAUDE ANALYSIS
+// =============================================================
+
+async function detectBackend() {
+    try {
+        const r = await fetch('/api/health', { signal: AbortSignal.timeout(2000) });
+        if (!r.ok) return;
+        _backendMode = true;
+
+        const docsR = await fetch('/api/documents');
+        if (docsR.ok) _uploadedDocs = await docsR.json();
+
+        const anR = await fetch('/api/analysis');
+        if (anR.ok) {
+            const anData = await anR.json();
+            if (anData.found) _latestAnalysis = anData;
+        }
+
+        updateRncpNavBadge();
+        if (appState.currentView === 'rncp') renderRncpView();
+        if (appState.currentCriterionId !== null) {
+            const c = criteriaData.find(cr => cr.id === appState.currentCriterionId);
+            if (c) renderCriterionDetails(c);
+        }
+    } catch (_) {
+        _backendMode = false;
+    }
+}
+
+function renderReacRevTab() {
+    const uploadZone = (type, label, emoji) => {
+        const doc = _uploadedDocs[type];
+        if (doc) {
+            return `<div class="border-2 border-green-300 bg-green-50 rounded-xl p-5 text-center">
+                <div class="text-3xl mb-2">✅</div>
+                <div class="font-semibold text-sm text-green-800">${doc.filename}</div>
+                <div class="text-xs text-gray-500 mt-1">${Math.round((doc.char_count||0)/1000)}k caractères extraits</div>
+                <button onclick="deleteDocument('${type}')" class="mt-3 text-xs text-red-500 hover:text-red-700 font-medium">× Supprimer ce fichier</button>
+            </div>`;
+        }
+        return `<div class="border-2 border-dashed border-gray-300 rounded-xl p-6 text-center hover:border-blue-400 hover:bg-blue-50 transition"
+             id="drop-${type.toLowerCase()}"
+             ondragover="event.preventDefault(); this.classList.add('border-blue-500','bg-blue-50')"
+             ondragleave="this.classList.remove('border-blue-500','bg-blue-50')"
+             ondrop="handleDrop(event,'${type}')">
+            <div class="text-4xl mb-2">${emoji}</div>
+            <div class="font-semibold text-sm text-gray-700 mb-1">${label}</div>
+            <div class="text-xs text-gray-400 mb-3">Glissez-déposez le PDF ici, ou</div>
+            <label class="cursor-pointer inline-block bg-audit-primary text-white text-xs font-semibold px-4 py-2 rounded hover:bg-slate-700 transition">
+                Choisir le fichier PDF
+                <input type="file" accept=".pdf" class="hidden" onchange="uploadDocument(this.files[0],'${type}')">
+            </label>
+        </div>`;
+    };
+
+    const hasDoc = _uploadedDocs.REAC || _uploadedDocs.REV;
+    const analysis = _latestAnalysis && _latestAnalysis.result ? _latestAnalysis : null;
+
+    return `
+        <div class="bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 rounded-xl p-4">
+            <div class="flex items-start gap-3">
+                <span class="text-2xl">🤖</span>
+                <div>
+                    <div class="font-bold text-blue-900">Analyse IA des référentiels RNCP</div>
+                    <p class="text-blue-700 text-xs mt-0.5">Importez le REAC et/ou le REV pour que Claude analyse automatiquement les 32 indicateurs Qualiopi et génère la liste précise des preuves à matérialiser pour votre certification.</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            ${uploadZone('REAC', 'REAC — Référentiel Emploi Activités Compétences', '📄')}
+            ${uploadZone('REV', "REV — Référentiel d'Évaluation", '📋')}
+        </div>
+
+        ${hasDoc ? `
+        <div class="text-center">
+            <button onclick="analyzeDocuments()" id="btn-analyze"
+                class="bg-blue-600 hover:bg-blue-700 text-white font-bold px-8 py-3 rounded-xl text-sm transition shadow-md">
+                🤖 Lancer l'analyse avec Claude IA
+            </button>
+            <p class="text-xs text-gray-400 mt-2">Durée estimée : 30 à 60 secondes • Les résultats sont sauvegardés automatiquement</p>
+        </div>` : `
+        <p class="text-center text-gray-400 text-sm py-2">Importez au moins un fichier PDF pour démarrer l'analyse.</p>`}
+
+        <div id="analysis-status" class="hidden"></div>
+
+        ${analysis ? renderAnalysisResults(analysis) : ''}
+    `;
+}
+
+function renderAnalysisResults(analysis) {
+    if (!analysis || !analysis.result) return '';
+    const r = analysis.result;
+    const synth = r.synthese || {};
+    const rncp = r.rncp_config || {};
+    const guidance = r.qualiopi_guidance || {};
+
+    const badge = (p) => {
+        const m = {haute: 'bg-red-100 text-red-700 border-red-200', moyenne: 'bg-amber-100 text-amber-700 border-amber-200', faible: 'bg-green-100 text-green-700 border-green-200'};
+        return `<span class="text-xs px-2 py-0.5 rounded-full font-semibold border ${m[p]||m.moyenne}">${p||'?'}</span>`;
+    };
+
+    const guidanceItems = Object.entries(guidance).map(([id, g]) => `
+        <div class="border border-gray-100 rounded-lg p-3 hover:bg-gray-50 transition">
+            <div class="flex items-start gap-2 mb-1">
+                <span class="font-bold text-xs text-gray-400 shrink-0 mt-0.5">Ind. ${id}</span>
+                ${badge(g.priorite)}
+            </div>
+            <p class="text-xs text-gray-700">${g.conseil||''}</p>
+            ${(g.preuves||[]).length ? `<ul class="mt-1.5 space-y-0.5">${(g.preuves||[]).map(p =>
+                `<li class="text-xs text-blue-700 flex items-start gap-1"><span class="font-bold shrink-0">→</span>${p}</li>`
+            ).join('')}</ul>` : ''}
+        </div>`).join('');
+
+    return `
+    <div class="space-y-4 border-t pt-4">
+        <div class="bg-green-700 text-white rounded-xl p-4 flex items-center justify-between flex-wrap gap-3">
+            <div>
+                <div class="font-bold">✅ Analyse disponible — ${rncp.code||''} ${rncp.titre||''}</div>
+                <div class="text-green-200 text-xs mt-0.5">${(rncp.blocs||[]).length} blocs de compétences • ${Object.keys(guidance).length} indicateurs analysés</div>
+            </div>
+            <button onclick="applyAnalysisToRncp()" class="bg-white text-green-700 font-bold text-sm px-5 py-2 rounded-lg hover:bg-green-50 transition shadow">
+                ⚙️ Appliquer au RNCP
+            </button>
+        </div>
+
+        ${(synth.points_forts||[]).length || (synth.points_vigilance||[]).length ? `
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div class="bg-green-50 border border-green-200 rounded-lg p-3">
+                <div class="font-bold text-green-800 text-xs mb-2">✅ Points forts</div>
+                ${(synth.points_forts||[]).map(p => `<p class="text-xs text-green-700 mb-1">• ${p}</p>`).join('')}
+            </div>
+            <div class="bg-amber-50 border border-amber-200 rounded-lg p-3">
+                <div class="font-bold text-amber-800 text-xs mb-2">⚠ Points de vigilance</div>
+                ${(synth.points_vigilance||[]).map(p => `<p class="text-xs text-amber-700 mb-1">• ${p}</p>`).join('')}
+            </div>
+            <div class="bg-red-50 border border-red-200 rounded-lg p-3">
+                <div class="font-bold text-red-800 text-xs mb-2">🎯 Priorités immédiates</div>
+                ${(synth.priorites_immediates||[]).map((p,i) => `<p class="text-xs text-red-700 mb-1">${i+1}. ${p}</p>`).join('')}
+            </div>
+        </div>` : ''}
+
+        <div>
+            <div class="font-bold text-gray-700 text-sm mb-2">Conseils et preuves par indicateur (${Object.keys(guidance).length})</div>
+            <div class="space-y-2 max-h-[500px] overflow-y-auto pr-1">${guidanceItems}</div>
+        </div>
+    </div>`;
+}
+
+let _analysisTimerInterval = null;
+let _analysisTimerStart = null;
+
+function startAnalysisTimer() {
+    _analysisTimerStart = Date.now();
+    _analysisTimerInterval = setInterval(() => {
+        const elapsed = Math.round((Date.now() - _analysisTimerStart) / 1000);
+        const textEl = document.getElementById('analysis-timer-text');
+        const subEl  = document.getElementById('analysis-timer-sub');
+        if (!textEl) return;
+        textEl.textContent = `Analyse IA en cours… ${elapsed}s`;
+        if (subEl) {
+            if (elapsed < 20)       subEl.textContent = 'Lecture des référentiels REAC / REV…';
+            else if (elapsed < 45)  subEl.textContent = 'Analyse des 32 indicateurs Qualiopi…';
+            else if (elapsed < 80)  subEl.textContent = 'Génération des preuves à matérialiser…';
+            else if (elapsed < 120) subEl.textContent = 'Finalisation — documents complexes, merci de patienter…';
+            else                    subEl.textContent = `⚠ Durée inhabituelle (${elapsed}s). Vérifiez votre connexion ou relancez l'analyse.`;
+        }
+    }, 1000);
+}
+
+function stopAnalysisTimer() {
+    if (_analysisTimerInterval) { clearInterval(_analysisTimerInterval); _analysisTimerInterval = null; }
+}
+
+function showAnalysisStatus(msg, type, useSpinner = false) {
+    const el = document.getElementById('analysis-status');
+    if (!el) return;
+    const colors = {
+        loading: 'bg-blue-50 border-blue-200 text-blue-800',
+        success: 'bg-green-50 border-green-200 text-green-800',
+        error:   'bg-red-50 border-red-200 text-red-800'
+    };
+    el.className = `border rounded-xl p-4 ${colors[type]||colors.loading}`;
+    if (useSpinner) {
+        el.innerHTML = `
+        <div class="flex items-start gap-3">
+            <svg class="animate-spin mt-0.5 h-5 w-5 text-blue-500 shrink-0" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+            <div>
+                <div class="font-semibold text-sm" id="analysis-timer-text">${msg}</div>
+                <div class="text-xs text-blue-600 mt-0.5" id="analysis-timer-sub">Démarrage…</div>
+            </div>
+        </div>`;
+    } else {
+        const icons = { loading: '⏳', success: '✓', error: '✗' };
+        el.innerHTML = `<span class="font-medium text-sm">${icons[type]||''} ${msg}</span>`;
+    }
+    el.classList.remove('hidden');
+}
+
+window.uploadDocument = async function(file, type) {
+    if (!file) return;
+    showAnalysisStatus(`Envoi de ${file.name} en cours...`, 'loading');
+    const formData = new FormData();
+    formData.append('file', file);
+    try {
+        const r = await fetch(`/api/upload/${type}`, { method: 'POST', body: formData });
+        const data = await r.json();
+        if (!r.ok) throw new Error(data.detail || r.statusText);
+        _uploadedDocs[type] = { id: data.id, filename: data.filename, char_count: data.char_count };
+        showAnalysisStatus(`✓ ${file.name} importé — ${Math.round(data.char_count/1000)}k caractères extraits`, 'success');
+        setRncpTab(6);
+    } catch(e) {
+        showAnalysisStatus(`Erreur : ${e.message}`, 'error');
+    }
+};
+
+window.deleteDocument = async function(type) {
+    try {
+        const r = await fetch(`/api/documents/${type}`, { method: 'DELETE' });
+        if (!r.ok) throw new Error('Erreur suppression');
+        delete _uploadedDocs[type];
+        setRncpTab(6);
+    } catch(e) {
+        alert(`Erreur : ${e.message}`);
+    }
+};
+
+window.handleDrop = function(event, type) {
+    event.preventDefault();
+    const zone = document.getElementById(`drop-${type.toLowerCase()}`);
+    if (zone) { zone.classList.remove('border-blue-500', 'bg-blue-50'); }
+    const file = event.dataTransfer.files[0];
+    if (file) uploadDocument(file, type);
+};
+
+window.analyzeDocuments = async function() {
+    const btn = document.getElementById('btn-analyze');
+    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="opacity-60">⏳ Analyse en cours…</span>'; }
+    showAnalysisStatus('Analyse IA en cours… 0s', 'loading', true);
+    startAnalysisTimer();
+    try {
+        const r = await fetch('/api/analyze', { method: 'POST' });
+        const data = await r.json();
+        if (!r.ok) throw new Error(data.detail || r.statusText);
+        stopAnalysisTimer();
+        const elapsed = Math.round((Date.now() - _analysisTimerStart) / 1000);
+        _latestAnalysis = { created_at: new Date().toLocaleString('fr-FR'), result: data.result };
+        showAnalysisStatus(`✓ Analyse terminée en ${elapsed}s — ${data.token_count || 0} tokens utilisés`, 'success');
+        setRncpTab(6);
+        if (appState.currentCriterionId !== null) {
+            const c = criteriaData.find(cr => cr.id === appState.currentCriterionId);
+            if (c) renderCriterionDetails(c);
+        }
+    } catch(e) {
+        stopAnalysisTimer();
+        showAnalysisStatus(`Erreur : ${e.message}`, 'error');
+        if (btn) { btn.disabled = false; btn.innerHTML = "🤖 Lancer l'analyse avec Claude IA"; }
+    }
+};
+
+window.applyAnalysisToRncp = function() {
+    if (!_latestAnalysis || !_latestAnalysis.result || !_latestAnalysis.result.rncp_config) {
+        alert('Aucune analyse disponible à appliquer.');
+        return;
+    }
+    const rncp = _latestAnalysis.result.rncp_config;
+    _rncpDraft = {
+        code: rncp.code || '',
+        titre: rncp.titre || '',
+        niveau: rncp.niveau || 3,
+        nsf: rncp.nsf || '',
+        certificateur: rncp.certificateur || '',
+        domaine: rncp.domaine || '',
+        publicVise: rncp.publicVise || '',
+        blocs: (rncp.blocs || []).map(b => ({ num: b.num || '', titre: b.titre || '', competences: b.competences || [] })),
+        prerequis: rncp.prerequis || [],
+        jury: rncp.jury || '',
+        epreuves: rncp.epreuves || [],
+        conditionsValidation: rncp.conditionsValidation || '',
+        equipements: rncp.equipements || [],
+        securite: rncp.securite || [],
+        ressourcesPedagogiques: rncp.ressourcesPedagogiques || '',
+        dureeTotal: rncp.dureeTotal || 0,
+        dureeCentre: rncp.dureeCentre || 0,
+        dureeEntreprise: rncp.dureeEntreprise || 0,
+    };
+    _rncpInitialized = true;
+    _rncpActiveTab = 1;
+    renderRncpView();
+    const toast = document.createElement('div');
+    toast.className = 'fixed top-20 right-4 z-50 bg-blue-600 text-white text-sm font-semibold px-4 py-3 rounded-lg shadow-lg';
+    toast.innerHTML = '⚙️ Config RNCP importée depuis l\'analyse IA — vérifiez les onglets puis <strong>Enregistrer</strong>';
+    document.body.appendChild(toast);
+    setTimeout(() => toast.remove(), 6000);
+};
+
+// =============================================================
+// 13. GRAPHIQUES (Charts)
+// =============================================================
+
+let progressChart = null, criteriaChart = null;
+
+function initCharts() {
+    const ctx1 = document.getElementById('progressChart').getContext('2d');
+    progressChart = new Chart(ctx1, {
+        type: 'doughnut',
+        data: {
+            labels: ['Complété', 'Restant'],
+            datasets: [{ data: [0, 100], backgroundColor: ['#15803d', '#e2e8f0'], borderWidth: 0 }]
+        },
+        options: { responsive: true, maintainAspectRatio: false, cutout: '72%',
+            plugins: {
+                legend: { position: 'bottom', labels: { font: { size: 11 } } },
+                tooltip: { callbacks: { label: ctx => ` ${ctx.parsed}%` } }
+            }
+        }
+    });
+
+    const ctx2 = document.getElementById('criteriaChart').getContext('2d');
+    criteriaChart = new Chart(ctx2, {
+        type: 'bar',
+        data: {
+            labels: criteriaData.map(c => `C${c.id}`),
+            datasets: [{
+                label: 'Indicateurs',
+                data: criteriaData.map(c => c.indicators.length),
+                backgroundColor: '#475569', borderRadius: 4
+            }]
+        },
+        options: {
+            responsive: true, maintainAspectRatio: false,
+            scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } },
+            plugins: { legend: { display: false } }
+        }
+    });
+}
+
+// =============================================================
+// 14. INIT
+// =============================================================
+
+document.addEventListener('DOMContentLoaded', () => {
+    loadState();
+    initCharts();
+    renderModeBanner();
+    renderSidebarMode();
+    renderNav();
+    calculateProgress();
+    updateRncpNavBadge();
+    detectBackend(); // async — détecte le serveur local, active les fonctions REAC/REV IA
+});
+</script>
+</body>
+</html>

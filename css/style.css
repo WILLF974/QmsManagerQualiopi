@@ -1,0 +1,101 @@
+.rouge {
+    color: red;
+    font-size: 24px;
+    font-family: Arial, sans-serif;
+}
+
+body {
+    margin: 0;
+    font-family: Arial, sans-serif;
+}
+
+nav {
+    background-color: #333;
+    overflow: hidden;
+}
+
+/* Liens du menu */
+nav a {
+    float: left;
+    display: block;
+    color: white;
+    text-align: center;
+    padding: 14px 20px;
+    text-decoration: none;
+    transition: background-color 0.3s;
+}
+
+/* Changement de couleur au survol */
+nav a:hover {
+    background-color: #575757;
+}
+
+/* Lien actif (page en cours) */
+nav a.active {
+    background-color: #04AA6D;
+}
+
+body {
+    height: 100%;
+    margin: 0;
+    background-image: url("../image/Gallerie.jpeg");
+    background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+:root{
+    --size: 110px;      /* diamètre des cercles */
+    --gap: 28px;        /* espace entre les cercles */
+    --bg: #0f1226;      /* fond de page */
+    --c1: #6c5ce7;
+    --c2: #00d2ff;
+  }
+  
+  /* Page plein écran + centrage parfait */
+  .page{
+    min-height: 100svh;             /* utilise l'hauteur du viewport réelle sur mobile */
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg);
+  }
+  
+  /* Grille 2x2 pour les 4 cercles, centrée */
+  .grid{
+    display: grid;
+    grid-template-columns: repeat(2, var(--size));
+    grid-auto-rows: var(--size);
+    gap: var(--gap);
+  }
+  
+  /* Style des cercles */
+  .cercle{
+    width: var(--size);
+    height: var(--size);
+    border-radius: 50%;
+    background:
+      radial-gradient(circle at 35% 35%, #ffffff55, transparent 60%),
+      radial-gradient(circle at 70% 70%, var(--c2), var(--c1));
+    box-shadow:
+      0 10px 25px rgba(0,0,0,.35),
+      inset 0 6px 12px rgba(255,255,255,.15);
+    animation: float 4s ease-in-out infinite;
+  }
+  
+  /* Décalage des animations pour un effet “flottant” */
+  .cercle:nth-child(1){ animation-delay: 0s; }
+  .cercle:nth-child(2){ animation-delay: .2s; }
+  .cercle:nth-child(3){ animation-delay: .4s; }
+  .cercle:nth-child(4){ animation-delay: .6s; }
+  
+  /* Animation “flottant” */
+  @keyframes float{
+    0%, 100% { transform: translateY(0) }
+    50%      { transform: translateY(-50px) }
+  }
+  
+  /* Accessibilité : si l’utilisateur préfère moins d’animations */
+  @media (prefers-reduced-motion: reduce){
+    .cercle{ animation: none; }
+  }
